@@ -206,7 +206,8 @@ return [
 
     'documents' => [
         'title' => 'Documents du produit',
-        'intro' => 'Fiches techniques, manuels et documents d’architecture de cette version. Ils restent privés et ne sont lus que par « Brouillon depuis la documentation » et « Suggérer un chemin ».',
+        'tool' => 'Documents envoyés',
+        'intro' => 'Fiches techniques, manuels, documents d’architecture et vos propres classeurs envoyés pour cette version. Ils restent privés et ne sont lus que par « Brouillon depuis la documentation » et « Suggérer un chemin ».',
         'none' => 'Aucun document pour l’instant.',
         'count' => '{0} Aucun document (jusqu’à :max).|{1} :count document (jusqu’à :max).|[2,*] :count documents (jusqu’à :max).',
         'manage' => 'Gérer les documents',

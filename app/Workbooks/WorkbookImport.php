@@ -434,16 +434,39 @@ final class WorkbookImport
     /** @param  list<string>  $patterns */
     private function addEinfo(string $key, ?string $code, string $text, array $patterns): void
     {
-        if ($text === '' || ($code !== null && ! isset($this->pack->einfo()[$code]))) {
-            if ($code !== null) {
+        if ($text === '') {
+            return;
+        }
+        if ($code !== null && ! isset($this->pack->einfo()[$code])) {
+            // An identifier written another way ("E.Info.X-4.Authenticator.Goals" for
+            // "E.Info.X-4.AUM.Goals"): the only item of the same requirement that ends the same.
+            // Otherwise the text is kept and placed by its column, like a text without identifier.
+            $close = $this->closeEinfo($code);
+            if ($close === null) {
                 $this->warn(__('import.warnings_list.unknown_einfo', ['code' => $code]));
             }
-
-            return;
+            $code = $close;
         }
         $this->plan['einfo'][$key.'|'.($code ?? 'column:'.md5(implode('|', $patterns)))] = [
             'item' => $key, 'code' => $code, 'text' => mb_substr($text, 0, 20000), 'patterns' => $patterns,
         ];
+    }
+
+    private function closeEinfo(string $code): ?string
+    {
+        $parts = explode('.', $code);
+        if (count($parts) < 4) {
+            return null;
+        }
+        $found = [];
+        foreach (array_keys($this->pack->einfo()) as $known) {
+            $other = explode('.', (string) $known);
+            if (count($other) >= 4 && strcasecmp($other[2], $parts[2]) === 0 && strcasecmp((string) end($other), (string) end($parts)) === 0) {
+                $found[] = (string) $known;
+            }
+        }
+
+        return count($found) === 1 ? $found[0] : null;
     }
 
     /** @param  array<string, mixed>  $walk */

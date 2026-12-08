@@ -17,6 +17,7 @@ return [
     'close' => 'Close',
     'choose_file' => 'Choose a file',
     'choose_files' => 'Choose files',
+    'uploading' => 'Uploading…',
     'no_file' => 'No file chosen',
     'files_chosen' => ':count files chosen',
     'confirm_delete' => 'Delete this for good?',

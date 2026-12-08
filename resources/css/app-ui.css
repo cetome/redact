@@ -135,6 +135,15 @@
       background-color: var(--c-surface); box-shadow: var(--a-shadow-pop); white-space: normal; overflow: visible; color: var(--c-ink);
     }
   }
+  /* Files being sent (documents panel, modules/file-input.js): name, size, a turning mark. */
+  .a-upload-list { display: grid; gap: 0.25rem; margin-top: 0.5rem; border: 1px solid var(--c-line); border-radius: var(--radius-lg); padding: 0.4rem 0.75rem; font-size: var(--text-label); }
+  .a-upload-list[hidden] { display: none; }
+  .a-upload-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .a-upload-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--c-ink); }
+  .a-upload-state { display: inline-flex; flex-shrink: 0; align-items: center; gap: 0.4rem; color: var(--c-ink-muted); }
+  .a-upload-state::after { content: ""; width: 0.8rem; height: 0.8rem; border: 2px solid var(--c-line-strong); border-top-color: var(--c-link); border-radius: 50%; animation: a-upload-turn 0.8s linear infinite; }
+  @keyframes a-upload-turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .a-upload-state::after { animation: none; } }
   /* A file field (components/ui/file-input): the button, then the chosen name. */
   .a-filepick { display: inline-flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .a-filepick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-label); color: var(--c-ink-muted); }

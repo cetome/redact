@@ -211,7 +211,8 @@ return [
 
     'documents' => [
         'title' => 'Product documents',
-        'intro' => 'Datasheets, manuals and architecture documents of this version. They stay private and are read only by "Draft from documentation" and "Suggest a path".',
+        'tool' => 'Uploaded documents',
+        'intro' => 'Datasheets, manuals, architecture documents and your own workbooks uploaded for this version. They stay private and are read only by "Draft from documentation" and "Suggest a path".',
         'none' => 'No document yet.',
         'count' => '{0} No document (up to :max).|{1} :count document (up to :max).|[2,*] :count documents (up to :max).',
         'manage' => 'Manage documents',

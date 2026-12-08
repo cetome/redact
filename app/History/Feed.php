@@ -175,7 +175,7 @@ final class Feed
                 $scanned++;
                 if ($entry !== null) {
                     if ($last !== null && $entry->groupKey !== null && $entry->groupKey === $last->groupKey
-                        && $lastAt !== null && $lastAt->getTimestamp() - $entry->at->getTimestamp() <= self::FOLD_SECONDS) {
+                        && $lastAt->getTimestamp() - $entry->at->getTimestamp() <= self::FOLD_SECONDS) {
                         if (count($last->others) < 200) {
                             $last->others[] = $entry->text;
                         }

@@ -17,6 +17,11 @@
     if (Route::has('versions.ai')) {
         $tools['ai'] = [route('versions.ai', $version), __('workflow.steps.ai'), 'sparkles'];
     }
+    // The files uploaded for this version (documents, people's own workbooks): list, download, delete.
+    // Not for sandbox guests, who cannot upload any.
+    if (Route::has('versions.documents') && auth()->user() && ! auth()->user()->is_guest) {
+        $tools['documents'] = [route('versions.documents', $version), __('ai.documents.tool'), 'files'];
+    }
     if (Route::has('reports.index')) {
         $tools['reports'] = [route('reports.index', $version), __('workflow.steps.reports'), 'file-down'];
     }

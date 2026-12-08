@@ -505,10 +505,13 @@ class WorkbookTemplatesTest extends TestCase
                 'files' => [new UploadedFile($path, 'Parts list.xlsx', null, null, true), $this->filledWorkbook()],
                 'category' => 'descriptions',
             ]);
-        $response->assertRedirect()->assertSessionHas('status', trans_choice('import.documents_added', 1, ['count' => 1]));
+        // Both are kept with the version's documents: what was uploaded stays visible and deletable
+        $response->assertRedirect()->assertSessionHas('status', trans_choice('import.documents_added', 2, ['count' => 2]));
         $this->assertStringContainsString('/import/', (string) $response->headers->get('Location'));
-        $document = $this->version->documents()->sole();
-        $this->assertSame('Parts list.xlsx', $document->original_name);
+        $this->assertEqualsCanonicalizing(['Parts list.xlsx', 'My demo workbook.xlsx'], $this->version->documents()->pluck('original_name')->all());
+        $this->as($this->owner)->get(route('versions.documents', $this->version))->assertOk()
+            ->assertSee('My demo workbook.xlsx')->assertSee(__('ai.documents.tool'));
+        $document = $this->version->documents()->where('original_name', 'Parts list.xlsx')->sole();
         $this->assertSame('descriptions', $document->category);
         $this->assertStringContainsString("## Sheet: Parts\nPart\tVersion\nBootloader\t2.1", (string) $document->extracted_text);
     }

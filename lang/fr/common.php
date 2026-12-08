@@ -16,6 +16,7 @@ return [
     'close' => 'Fermer',
     'choose_file' => 'Choisir un fichier',
     'choose_files' => 'Choisir des fichiers',
+    'uploading' => 'Envoi en cours…',
     'no_file' => 'Aucun fichier choisi',
     'files_chosen' => ':count fichiers choisis',
     'confirm_delete' => 'Supprimer définitivement ?',

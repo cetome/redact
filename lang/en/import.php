@@ -65,7 +65,7 @@ return [
     ],
     'warnings_list' => [
         'unknown_value' => '“:value” in :cell is not a value of the dropdown',
-        'unknown_einfo' => ':code is not an E.Info item of the standards',
+        'unknown_einfo' => ':code is not an E.Info item of the standards. Its text is kept and placed by its column',
         'unknown_node' => '“:value” in :cell is not a decision node',
     ],
 ];

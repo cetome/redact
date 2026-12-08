@@ -69,6 +69,15 @@ class ImportController extends Controller
                         }
                         $import->read($path, $name);
                         $workbooks++;
+                        // The workbook itself is kept with the version's documents (owner 2026-12-08:
+                        // what was uploaded stays visible, downloadable and deletable). Accounts only.
+                        if (! $request->user()->is_guest) {
+                            try {
+                                $stored[] = $documents->store($version, $file, $request->user(), $request->input('category') ?: null)->original_name;
+                            } catch (ValidationException $e) {
+                                $errors[] = $name.': '.collect($e->errors())->flatten()->first();
+                            }
+                        }
 
                         continue;
                     }

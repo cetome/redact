@@ -64,7 +64,7 @@ return [
     ],
     'warnings_list' => [
         'unknown_value' => '« :value » en :cell n’est pas une valeur de la liste déroulante',
-        'unknown_einfo' => ':code n’est pas une E.Info des normes',
+        'unknown_einfo' => ':code n’est pas une E.Info des normes. Son texte est conservé et placé d’après sa colonne',
         'unknown_node' => '« :value » en :cell n’est pas un nœud de décision',
     ],
 ];

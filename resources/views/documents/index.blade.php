@@ -1,5 +1,5 @@
 <x-layouts.app :title="__('ai.documents.title')">
-    <x-slot:subnav><x-version-nav :version="$version" active="description" /></x-slot:subnav>
+    <x-slot:subnav><x-version-nav :version="$version" active="documents" /></x-slot:subnav>
 
     <x-ui.page-header :title="__('ai.documents.title')" :subtitle="__('ai.documents.intro')">
         <x-slot:eyebrow><x-ui.version-label :version="$version" /></x-slot:eyebrow>

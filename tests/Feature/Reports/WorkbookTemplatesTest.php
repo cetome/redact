@@ -14,6 +14,7 @@ use App\Models\InventoryItem;
 use App\Models\ProductVersion;
 use App\Models\User;
 use App\Reports\CetomeWorkbooks;
+use App\Workbooks\ImportApplier;
 use App\Workbooks\Mapping;
 use App\Workbooks\Sheet;
 use App\Workbooks\WorkbookException;
@@ -328,6 +329,120 @@ class WorkbookTemplatesTest extends TestCase
         $this->assertSame(Origin::Imported, $provenance->origin('einfo_entry', Targets::einfoKey('E.Info.ACC-1.Asset', $vault->id), 'text', 'PIN on the keypad.'));
         $this->assertSame(Origin::Imported, $provenance->origin('inventory_item', $vault->id, 'description', 'Holds the keys.'));
         $this->assertTrue(Activity::query()->where('log_name', 'import')->where('subject_id', $target->id)->exists());
+    }
+
+    /** A workbook as people fill theirs: own identifiers, a blank row in the list, other spellings. */
+    private function ownWorkbook(): string
+    {
+        $book = new Spreadsheet;
+        $book->getActiveSheet()->setTitle('Introduction')->setCellValue('B2', 'Grace Hopper');
+        $book->createSheet()->setTitle('Scoping')->setCellValue('B2', true)->setCellValue('B3', false);
+        // An older template: the sheet name has a typo, the type reads "Security asset".
+        $inventory = $book->createSheet()->setTitle('Inventry');
+        $inventory->fromArray([
+            ['Asset ID', 'Type', 'Stored', 'Description'],
+            ['PRJ_ASSET_01', 'Security asset', 'Yes', 'Key vault'],
+            ['PRJ_ASSET_02', 'Data', 'No', 'Event log'],
+            [null, null, null, null],
+            ['PRJ_ASSET_04', 'Security', 'Yes', 'Pairing secret'],
+        ]);
+        $book->createSheet()->setTitle('Interfaces')->fromArray([
+            ['Interface', 'Kind'],
+            ['PRJ_IF_01 - Wi-Fi', 'Network'],
+            ['PRJ_IF_02 — Bluetooth', 'Network'],
+        ]);
+        // Rows and columns mirror the lists, the blank row included.
+        $book->createSheet()->setTitle('Mapping')->fromArray([
+            [null, 'PRJ_IF_01', 'PRJ_IF_02'],
+            ['PRJ_ASSET_01', null, 'x'],
+            ['PRJ_ASSET_02', null, null],
+            [null, null, null],
+            ['PRJ_ASSET_04', 'x', null],
+        ]);
+        $book->createSheet()->setTitle('Walks')->fromArray([
+            ['Asset', 'Node', 'Verdict', 'Justification', 'E.Info'],
+            ['PRJ_ASSET_01', 'DT.ACC-1.DN-2', 'PASS', 'For asset one.', '[E.Info.ACC-1.Asset]: Text of asset one.'],
+            ['PRJ_ASSET_02', 'N/A', null, null, null],
+            [null, null, null, null, null],
+            ['PRJ_ASSET_04', 'DT.ACC-1.DN-2', 'PASS', 'For asset four.', 'E.Info.ACC-1.Asset: Text of asset four.'],
+        ]);
+        $path = tempnam(sys_get_temp_dir(), 'own-').'.xlsx';
+        (new Xlsx($book))->save($path);
+
+        return $path;
+    }
+
+    public function test_peoples_own_identifiers_are_kept_and_rows_follow_their_labels(): void
+    {
+        $pack = app(ContentPack::class);
+        $import = new WorkbookImport($pack, Mapping::fromPack($pack));
+        $this->assertSame('demo', $import->read($this->ownWorkbook(), 'Own.xlsx')['key'], 'A sheet name with a typo is still recognised');
+        $plan = $import->plan();
+        $this->assertSame([], $plan['warnings']);
+
+        $target = $this->product($this->owner, '3.0');
+        (new ImportApplier($target, $pack))->apply($plan, ImportApplier::PARTS, $this->owner);
+
+        // The identifier is the code, the short description next to it the name
+        $items = $target->inventoryItems()->get()->keyBy('code');
+        $this->assertEqualsCanonicalizing(['PRJ_ASSET_01', 'PRJ_ASSET_02', 'PRJ_ASSET_04', 'PRJ_IF_01', 'PRJ_IF_02'], $items->keys()->all());
+        $this->assertSame('Key vault', $items['PRJ_ASSET_01']->name);
+        $this->assertSame('Key vault', $items['PRJ_ASSET_01']->description);
+        $this->assertSame('security', $items['PRJ_ASSET_01']->attr('type'), '"Security asset" reads as the dropdown\'s "Security"');
+        $this->assertSame('Wi-Fi', $items['PRJ_IF_01']->name);
+        $this->assertSame('Bluetooth', $items['PRJ_IF_02']->name);
+
+        // After the blank row, each line still belongs to the item it names
+        $link = fn (string $from, string $to) => $target->inventoryLinks()->where('from_item_id', $items[$from]->id)->where('to_item_id', $items[$to]->id)->exists();
+        $this->assertTrue($link('PRJ_ASSET_01', 'PRJ_IF_02'));
+        $this->assertTrue($link('PRJ_ASSET_04', 'PRJ_IF_01'));
+        $this->assertSame(2, $target->inventoryLinks()->count());
+        $four = Evaluation::query()->where('product_version_id', $target->id)->where('inventory_item_id', $items['PRJ_ASSET_04']->id)->firstOrFail();
+        $this->assertSame('For asset four.', $four->justification);
+        $this->assertSame('Text of asset four.', EinfoEntry::query()->where('product_version_id', $target->id)->where('inventory_item_id', $items['PRJ_ASSET_04']->id)->value('text'));
+        $this->assertSame('Text of asset one.', EinfoEntry::query()->where('product_version_id', $target->id)->where('inventory_item_id', $items['PRJ_ASSET_01']->id)->value('text'));
+        $this->assertFalse(Evaluation::query()->where('product_version_id', $target->id)->where('inventory_item_id', $items['PRJ_ASSET_02']->id)->exists());
+
+        // Importing again changes nothing: the items are found by their codes
+        $again = new WorkbookImport($pack, Mapping::fromPack($pack));
+        $again->read($this->ownWorkbook(), 'Own.xlsx');
+        (new ImportApplier($target->fresh(), $pack))->apply($again->plan(), ImportApplier::PARTS, $this->owner);
+        $this->assertSame(5, $target->inventoryItems()->count());
+    }
+
+    public function test_an_item_numbered_by_an_earlier_import_takes_its_own_identifier(): void
+    {
+        $pack = app(ContentPack::class);
+        $target = $this->product($this->owner, '3.1');
+        $old = $target->inventoryItems()->create(['list' => 'assets', 'code' => 'AS-01', 'name' => 'PRJ_ASSET_01', 'attributes' => [], 'position' => 1]);
+
+        $import = new WorkbookImport($pack, Mapping::fromPack($pack));
+        $import->read($this->ownWorkbook(), 'Own.xlsx');
+        (new ImportApplier($target, $pack))->apply($import->plan(), ['inventory'], $this->owner);
+
+        $this->assertSame('PRJ_ASSET_01', $old->fresh()->code);
+        $this->assertSame('Key vault', $old->fresh()->name);
+        $this->assertSame(3, $target->inventoryItems()->where('list', 'assets')->count());
+    }
+
+    public function test_lists_of_identifiers_read_ranges_and_names_stay_names(): void
+    {
+        $this->assertSame(['PRJ_A_01', 'PRJ_A_02', 'PRJ_A_03', 'Other'], WorkbookImport::labels('PRJ_A_01–PRJ_A_03, Other'));
+        $this->assertSame(['AES-256', 'SHA-256'], WorkbookImport::labels("AES-256\nSHA-256"));
+
+        // A lone "AES-256" is a name, not an identifier of the person
+        $book = new Spreadsheet;
+        $book->getActiveSheet()->setTitle('Introduction');
+        $book->createSheet()->setTitle('Inventory')->fromArray([['Asset', 'Type', 'Stored', 'Description'], ['AES-256', 'Security', 'Yes', 'A key'], ['Wi-Fi password', 'Security', 'Yes', null]]);
+        $book->createSheet()->setTitle('Walks');
+        $path = tempnam(sys_get_temp_dir(), 'own-').'.xlsx';
+        (new Xlsx($book))->save($path);
+        $pack = app(ContentPack::class);
+        $import = new WorkbookImport($pack, Mapping::fromPack($pack));
+        $import->read($path, 'Names.xlsx');
+        $target = $this->product($this->owner, '3.2');
+        (new ImportApplier($target, $pack))->apply($import->plan(), ['inventory'], $this->owner);
+        $this->assertSame(['AS-01' => 'AES-256', 'AS-02' => 'Wi-Fi password'], $target->inventoryItems()->orderBy('code')->pluck('name', 'code')->all());
     }
 
     public function test_only_the_ticked_parts_are_applied_and_existing_values_show_as_conflicts(): void

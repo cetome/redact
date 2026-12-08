@@ -50,6 +50,7 @@ return [
     'with_justification' => 'with justification',
     'not_walked' => 'REDact does not use this tree for this item',
     'einfo_unplaced' => 'E.Info not identified',
+    'einfo_at_import' => 'E.Info chosen at import',
     'level' => 'Level :rank',
     'matrix_cells' => 'Matrix cells',
     'cells_changed' => '{0} No cell changes|{1} :count cell changes|[2,*] :count cells change',

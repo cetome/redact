@@ -7,7 +7,6 @@ use App\Auth\SafeMail;
 use App\Auth\SignIn;
 use App\Auth\Timing;
 use App\Http\Controllers\Controller;
-use App\Http\Middleware\EnsureSessionIsValid;
 use App\Mail\Auth\VerificationCodeMail;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
@@ -16,8 +15,8 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\View\View;
 
 /**
- * "Confirm it's you" (route auth.confirm, used by the recent.auth middleware
- * and the staff console): a passkey (laravel/passkeys confirm endpoints, see
+ * "Confirm it's you" (route auth.confirm, used by the recent.auth middleware and by the staff
+ * console for a remembered session): a passkey (laravel/passkeys confirm endpoints, see
  * App\Auth\Responses\PasskeyConfirmationResponse) or a code sent by e-mail.
  */
 class ConfirmController extends Controller
@@ -30,8 +29,6 @@ class ConfirmController extends Controller
         return view('auth.confirm', [
             'hasPasskeys' => $user->passkeys()->exists(),
             'codeSent' => $challenges->hasPending($request, 'confirm'),
-            'staffNeedsPasskey' => $user->isStaff()
-                && $request->session()->get(EnsureSessionIsValid::METHOD) !== SignIn::PASSKEY,
         ]);
     }
 

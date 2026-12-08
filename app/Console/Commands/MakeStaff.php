@@ -44,7 +44,7 @@ class MakeStaff extends Command
 
         $this->info("{$user->email} now has the {$role} role.");
         if (! $user->passkeys()->exists()) {
-            $this->warn('This account has no passkey yet: the console needs a passkey sign-in.');
+            $this->warn('This account has no passkey yet: add one from the account page (recommended for staff).');
         }
 
         return self::SUCCESS;

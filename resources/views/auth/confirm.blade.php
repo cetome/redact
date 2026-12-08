@@ -3,10 +3,6 @@
         <h1 class="c-h1">{{ __('auth.confirm.heading') }}</h1>
         <p class="c-lead mt-4">{{ __('auth.confirm.lead') }}</p>
 
-        @if ($staffNeedsPasskey)
-            <x-ui.alert tone="warning" icon="key-round" role="note" class="mt-6">{{ $hasPasskeys ? __('auth.confirm.staff_note') : __('auth.confirm.staff_no_passkey') }}</x-ui.alert>
-        @endif
-
         @if ($hasPasskeys)
             <div class="c-card mt-8" x-data="passkeyConfirm"
                 data-options-url="{{ route('passkey.confirm-options') }}"

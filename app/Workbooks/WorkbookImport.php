@@ -9,8 +9,13 @@ use Throwable;
 /**
  * Reads people's own cetome REDact workbooks back into REDact data, exactly (no AI), with the
  * same mapping that fills the templates (templates/mapping.json). A workbook is recognised by
- * its sheet names (any version close to the templates); protection does not prevent reading
- * (the XML is read directly), a workbook encrypted with a password to open is refused.
+ * its sheet names (any version close to the templates, older sheet names included); protection
+ * does not prevent reading (the XML is read directly), a workbook encrypted with a password to open
+ * is refused.
+ *
+ * People's own identifiers are kept: a key cell "PRJ_ASSET_01", "PRJ_SW_01 - Bootloader" or
+ * "PRJ_SW_01 — Bootloader" gives the item the code PRJ_ASSET_01 / PRJ_SW_01 (see identifiers()),
+ * so the same item is recognised across sheets and files however its label is written.
  *
  * The result is a plan (plain arrays, kept between the preview and the apply):
  *   files    name, workbook key and label of each file read
@@ -32,8 +37,11 @@ final class WorkbookImport
     /** @var array<string, string> alias "list|code:XX" / "list|name:..." => item key */
     private array $aliases = [];
 
-    /** @var array<string, list<string>> block id => item keys in row order */
+    /** @var array<string, array<int, string>> block id => row offset (from the block's first row) => item key */
     private array $rowsOf = [];
+
+    /** @var array<string, array<string, true>> list => stems of people's own identifiers ("prj_asset") */
+    private array $stems = [];
 
     /** @var array<string, array<string, array{yes: list<string>, seen: int}>> item key => option attribute => answers */
     private array $options = [];
@@ -69,6 +77,18 @@ final class WorkbookImport
                 $bestCount = count($wanted);
             }
         }
+        if ($best !== null) {
+            return $best;
+        }
+        // An older template: the same sheets under close names ("Matrix" for "Risk Matrix", a typo).
+        foreach ($this->mapping->workbooks() as $workbook) {
+            $wanted = array_map('strval', (array) ($workbook['detect'] ?? []));
+            $found = array_filter(array_map(fn (string $s) => $this->sheetName($package, $s, true), $wanted));
+            if ($wanted !== [] && count($found) === count($wanted) && count(array_unique($found)) === count($wanted) && count($wanted) > $bestCount) {
+                $best = $workbook;
+                $bestCount = count($wanted);
+            }
+        }
 
         return $best;
     }
@@ -87,8 +107,18 @@ final class WorkbookImport
                 throw WorkbookException::unknown();
             }
             $this->rowsOf = [];
+            // People's own identifiers first: a sheet may name the items of a list read after it.
             foreach ((array) ($workbook['blocks'] ?? []) as $block) {
-                $sheet = $package->sheet($this->sheetName($package, (string) $block['sheet']));
+                $sheet = ($block['type'] ?? null) === 'list' && isset($block['key'], $block['list']) && ! isset($block['rows_of'])
+                    ? $package->sheet((string) $this->sheetName($package, (string) $block['sheet']))
+                    : null;
+                if ($sheet) {
+                    $first = is_numeric($block['first_row'] ?? null) ? (int) $block['first_row'] : $this->firstRowOf((string) $block['sheet']);
+                    $this->identifiers((string) $block['list'], array_map(fn (int $row) => $sheet->text($block['key'].$row), range($first, max($first, (int) $block['last_row']))));
+                }
+            }
+            foreach ((array) ($workbook['blocks'] ?? []) as $block) {
+                $sheet = $package->sheet((string) $this->sheetName($package, (string) $block['sheet']));
                 if (! $sheet) {
                     continue;
                 }
@@ -119,15 +149,47 @@ final class WorkbookImport
         return $this->plan;
     }
 
-    private function sheetName(XlsxPackage $package, string $wanted): string
+    /**
+     * The package's sheet for a sheet of the mapping: the same name, else the only sheet with a
+     * close name (the same words, one side may have more, a letter may differ in a long word).
+     * $strict: null when there is none (detection), else the wanted name as it is.
+     */
+    private function sheetName(XlsxPackage $package, string $wanted, bool $strict = false): ?string
     {
         foreach ($package->sheetNames() as $name) {
             if (Mapping::normalise($name) === Mapping::normalise($wanted)) {
                 return $name;
             }
         }
+        $close = array_values(array_filter($package->sheetNames(), fn (string $name) => self::closeNames($name, $wanted)));
+        if (count($close) === 1) {
+            return $close[0];
+        }
 
-        return $wanted;
+        return $strict ? null : $wanted;
+    }
+
+    private static function closeNames(string $a, string $b): bool
+    {
+        $words = fn (string $text) => array_values(array_filter(preg_split('/[^a-z0-9]+/', Mapping::normalise($text)) ?: [], fn ($w) => $w !== ''));
+        [$few, $many] = count($words($a)) <= count($words($b)) ? [$words($a), $words($b)] : [$words($b), $words($a)];
+        if ($few === []) {
+            return false;
+        }
+        foreach ($few as $word) {
+            $hit = false;
+            foreach ($many as $other) {
+                if ($word === $other || (strlen($word) >= 6 && strlen($other) >= 6 && levenshtein($word, $other) <= 1)) {
+                    $hit = true;
+                    break;
+                }
+            }
+            if (! $hit) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private function warn(string $text): void
@@ -199,21 +261,28 @@ final class WorkbookImport
 
         for ($row = $first; $row <= $last; $row++) {
             if ($positional) {
-                $key = $sequence[$row - $first] ?? null;
+                // The row names its item (the templates fill column A from the list): that wins over the
+                // position, which mirrors the list's rows, blank ones included.
+                $label = $sheet->text(($block['key'] ?? 'A').$row);
+                $key = ($label !== '' ? $this->lookup($list, $label) : null) ?? ($sequence[$row - $first] ?? null);
             } else {
-                $label = $sheet->text($block['key'].$row);
-                if ($label === '' || (isset($block['key_when_empty']) && $sheet->text($block['key_when_empty'].$row) !== '')) {
+                $label = self::nothing($sheet->text($block['key'].$row));
+                if ($label !== '' && isset($block['key_when_empty']) && self::nothing($sheet->text($block['key_when_empty'].$row)) !== '') {
                     continue;
                 }
-                if ($this->ignored($label, (array) ($block['ignore_keys'] ?? []))) {
+                if ($label === '') {
+                    // No key on the row, but its texts may start with the item's identifier.
+                    $key = $this->namedInRow($sheet, $block, $row, $list);
+                } elseif ($this->ignored($label, (array) ($block['ignore_keys'] ?? []))) {
                     continue;
+                } else {
+                    $key = $this->itemKey($list, $label, ! empty($block['creates']), $block['sheet'].'!'.$block['key'].$row);
                 }
-                $key = $this->itemKey($list, $label, ! empty($block['creates']), $block['sheet'].'!'.$block['key'].$row);
             }
             if ($key === null) {
                 continue;
             }
-            $keys[] = $key;
+            $keys[$row - $first] = $key;
             foreach ((array) ($block['columns'] ?? []) as $col => $spec) {
                 if (! empty($spec['export_only'])) {
                     continue;
@@ -331,7 +400,8 @@ final class WorkbookImport
 
             return;
         }
-        $parts = preg_split('/^((?:[^\n]*? · )?E\.Info\.[A-Za-z0-9.\-]+):[ \t]*/m', $text, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
+        // "E.Info.X: text" paragraphs, the identifier also written "[E.Info.X]: text"
+        $parts = preg_split('/^\[?((?:[^\n\[\]]*? · )?E\.Info\.[A-Za-z0-9.\-]+)\]?:[ \t]*/m', $text, -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY) ?: [];
         $current = null;
         $head = '';
         foreach ($parts as $part) {
@@ -522,10 +592,12 @@ final class WorkbookImport
         }
         $codeAlias = $code !== null ? $list.'|code:'.Mapping::normalise($code) : null;
         $nameAlias = $name !== '' ? $list.'|name:'.Mapping::normalise($name) : null;
-        $key = ($codeAlias ? ($this->aliases[$codeAlias] ?? null) : null) ?? ($nameAlias ? ($this->aliases[$nameAlias] ?? null) : null);
+        $key = ($codeAlias ? ($this->aliases[$codeAlias] ?? null) : null)
+            ?? ($nameAlias ? ($this->aliases[$nameAlias] ?? null) : null)
+            ?? $this->lookup($list, $label);
         if ($key === null) {
-            if (! $creates && ! $this->existsInVersion($list)) {
-                return null;
+            if (! $creates && (! $this->existsInVersion($list) || $this->inAnotherList($list, $label))) {
+                return null; // e.g. the interfaces of a sheet read again as its software rows
             }
             $key = $codeAlias ?? $nameAlias ?? null;
             if ($key === null) {
@@ -545,7 +617,7 @@ final class WorkbookImport
         }
         if ($nameAlias) {
             $this->aliases[$nameAlias] = $key;
-            if (($this->plan['items'][$key]['name'] ?? '') === '') {
+            if (($this->plan['items'][$key]['name'] ?? '') === '' && Mapping::normalise($name) !== Mapping::normalise((string) $this->plan['items'][$key]['code'])) {
                 $this->plan['items'][$key]['name'] = $name;
             }
         }
@@ -554,6 +626,112 @@ final class WorkbookImport
         }
 
         return $key;
+    }
+
+    /**
+     * The plan key of an item already read, however its label is written here: "PRJ_SW_01",
+     * "PRJ_SW_01 - Bootloader", "PRJ_SW_01 — Bootloader (v2)" or its name. Never creates.
+     */
+    private function lookup(string $list, string $label): ?string
+    {
+        $label = trim(preg_replace('/\s+/u', ' ', $label) ?? $label);
+        if ($label === '') {
+            return null;
+        }
+        [$code, $name] = $this->splitLabel($list, $label);
+        $token = (string) preg_replace('/[\s:,;(].*$/su', '', $label);
+
+        return ($code !== null ? ($this->aliases[$list.'|code:'.Mapping::normalise($code)] ?? null) : null)
+            ?? ($name !== '' ? ($this->aliases[$list.'|name:'.Mapping::normalise($name)] ?? null) : null)
+            ?? ($this->aliases[$list.'|code:'.Mapping::normalise($label)] ?? null)
+            ?? ($this->aliases[$list.'|name:'.Mapping::normalise($label)] ?? null)
+            ?? ($token !== '' && $token !== $label ? ($this->aliases[$list.'|code:'.Mapping::normalise($token)] ?? null) : null);
+    }
+
+    private function inAnotherList(string $list, string $label): bool
+    {
+        foreach (array_keys($this->pack->lists()) as $other) {
+            if ($other !== $list && $this->lookup((string) $other, $label) !== null) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * A row without a key: the item one of its texts starts with ("PRJ_SW_01 — Bootloader: …").
+     *
+     * @param  array<string, mixed>  $block
+     */
+    private function namedInRow(Sheet $sheet, array $block, int $row, string $list): ?string
+    {
+        foreach ((array) ($block['columns'] ?? []) as $col => $spec) {
+            if (! isset($spec['einfo'])) {
+                continue;
+            }
+            $line = trim((string) strtok($sheet->text($col.$row), "\n"));
+            $key = $line === '' ? null : $this->lookup($list, mb_substr($line, 0, 250));
+            if ($key !== null) {
+                return $key;
+            }
+        }
+
+        return null;
+    }
+
+    /** A cell that says "nothing here" ("N/A", "None", "Not found", "-") reads as empty. */
+    private static function nothing(string $text): string
+    {
+        return preg_match('/^(?:-+|–|—|n\/?a|none|not found|nothing(?: found)?|no (?:known |public |publicly known )?(?:vulnerabilit(?:y|ies)|cves?)(?: found| identified| known)?)\.?$/iu', trim($text)) === 1 ? '' : $text;
+    }
+
+    /**
+     * People's own identifiers among the keys of a block: tokens "<stem><separator><number>" that
+     * form a series ("PRJ_ASSET_01", "PRJ_ASSET_02", …) or are zero-padded. Their stems are
+     * remembered per list, so "PRJ_ASSET_03 - Name" later reads as code and name. A lone
+     * "AES-256" or "SHA-256" stays a name; vulnerability identifiers stay references.
+     *
+     * @param  list<string>  $labels
+     */
+    private function identifiers(string $list, array $labels): void
+    {
+        $numbers = [];
+        $padded = [];
+        foreach ($labels as $label) {
+            $parts = self::identifierParts((string) preg_replace('/\s.*$/su', '', trim($label)));
+            if ($parts === null) {
+                continue;
+            }
+            [$stem, $number] = $parts;
+            $numbers[$stem][(int) $number] = true;
+            $padded[$stem] = ($padded[$stem] ?? false) || (strlen($number) > 1 && $number[0] === '0');
+        }
+        foreach ($numbers as $stem => $seen) {
+            $count = count($seen);
+            $series = $count >= 2 && (max(array_keys($seen)) - min(array_keys($seen)) + 1) <= 2 * $count + 2;
+            if ($series || $padded[$stem]) {
+                $this->stems[$list][(string) $stem] = true;
+            }
+        }
+    }
+
+    /** @return array{0: string, 1: string}|null stem (lower case) and number of "PRJ_ASSET_01" */
+    private static function identifierParts(string $token): ?array
+    {
+        if (mb_strlen($token) > 80 || preg_match('/^([A-Za-z][A-Za-z0-9]*(?:[._-][A-Za-z0-9]+)*?)[._-](\d{1,6})[A-Za-z]?$/', $token, $m) !== 1
+            || preg_match('/^(?:CVE|GHSA|CWE|CAPEC)\b/i', $token) === 1) {
+            return null;
+        }
+
+        return [strtolower($m[1]), $m[2]];
+    }
+
+    private function isIdentifier(string $list, string $token): bool
+    {
+        $parts = self::identifierParts($token);
+
+        return $parts !== null && isset($this->stems[$list][$parts[0]]);
     }
 
     /** Items not created by this block may still be matched to the version at preview time. */
@@ -587,18 +765,21 @@ final class WorkbookImport
      */
     private function knownItems(string $list, string $text): ?array
     {
-        $keys = [];
-        foreach (self::labels($text) as $label) {
-            [$code, $name] = $this->splitLabel($list, $label);
-            $key = ($code !== null ? ($this->aliases[$list.'|code:'.Mapping::normalise($code)] ?? null) : null)
-                ?? ($name !== '' ? ($this->aliases[$list.'|name:'.Mapping::normalise($name)] ?? null) : null);
-            if ($key === null) {
-                return null;
+        foreach ([self::labels($text), preg_split('/[\s,;]+/u', trim($text)) ?: []] as $labels) {
+            $keys = [];
+            foreach ($labels as $label) {
+                $key = $label === '' ? null : $this->lookup($list, $label);
+                if ($key === null) {
+                    continue 2; // not a list of items written this way: identifiers separated by spaces?
+                }
+                $keys[] = $key;
             }
-            $keys[] = $key;
+            if ($keys !== []) {
+                return $keys;
+            }
         }
 
-        return $keys === [] ? null : $keys;
+        return null;
     }
 
     /** @return array{0: string|null, 1: string} code, name */
@@ -608,11 +789,19 @@ final class WorkbookImport
         $label = trim(preg_replace('/\s+/u', ' ', $label) ?? $label);
         // "AS-01 · Name" (REDact's labels), or "<list prefix>NN - Name"
         if (preg_match('/^([A-Z]{1,6}-[A-Z0-9._-]{1,20})\s*·\s*(.+)$/u', $label, $m) === 1
-            || ($prefix !== '' && preg_match('/^('.preg_quote($prefix, '/').'[A-Z0-9._-]{1,20})\s*[:\-–]\s*(.+)$/iu', $label, $m) === 1)) {
+            || ($prefix !== '' && preg_match('/^('.preg_quote($prefix, '/').'[A-Z0-9._-]{1,20})\s*[:\-–—]\s*(.+)$/iu', $label, $m) === 1)) {
             return [strtoupper($m[1]), trim($m[2])];
         }
         if ($prefix !== '' && preg_match('/^'.preg_quote($prefix, '/').'[A-Z0-9._-]{1,20}$/i', $label) === 1) {
             return [strtoupper($label), ''];
+        }
+        // People's own identifiers, kept as written: "PRJ_SW_01 · Name" (REDact wrote it back),
+        // "PRJ_SW_01 - Name", "PRJ_SW_01 — Name", "PRJ_SW_01: Name", or "PRJ_SW_01" alone.
+        if (preg_match('/^(\S{1,80}?)(?:\s*[·–—]\s*|\s+-\s+|:\s+)(.+)$/u', $label, $m) === 1 && $this->isIdentifier($list, $m[1])) {
+            return [$m[1], trim($m[2])];
+        }
+        if ($this->isIdentifier($list, $label)) {
+            return [$label, ''];
         }
 
         return [null, $label];
@@ -623,18 +812,18 @@ final class WorkbookImport
      * on the attributes read.
      *
      * @param  array<string, mixed>  $block
-     * @return list<string>
+     * @return array<int, string> row offset => item key
      */
     private function positional(array $block): array
     {
         $keys = $this->rowsOf[(string) $block['rows_of']] ?? [];
-        $where = (array) ($block['where'] ?? []);
+        $where = array_diff_key((array) ($block['where'] ?? []), ['unlinked' => true]);
+        if ($where === []) {
+            return $keys; // row for row, blank rows of the list included
+        }
 
         return array_values(array_filter($keys, function (string $key) use ($where) {
             foreach ($where as $attribute => $allowed) {
-                if ($attribute === 'unlinked') {
-                    continue;
-                }
                 $value = $this->plan['items'][$key]['attributes'][$attribute] ?? null;
                 if (! in_array($value, (array) $allowed, true)) {
                     return false;
@@ -693,7 +882,21 @@ final class WorkbookImport
             $lines = preg_split('/\s*[,;]\s*/u', $lines[0]) ?: [];
         }
 
-        return array_values(array_filter(array_map(fn ($l) => trim(rtrim(trim($l), ',')), $lines), fn ($l) => $l !== '' && mb_strlen($l) <= 250));
+        $labels = [];
+        foreach ($lines as $line) {
+            $line = trim(rtrim(trim($line), ','));
+            // "PRJ_ASSET_01–PRJ_ASSET_04": each identifier of the range
+            if (preg_match('/^(.*?[._-])(\d{1,6})\s*[-–—]\s*\1(\d{1,6})$/u', $line, $m) === 1 && (int) $m[3] > (int) $m[2] && (int) $m[3] - (int) $m[2] <= 200) {
+                foreach (range((int) $m[2], (int) $m[3]) as $n) {
+                    $labels[] = $m[1].str_pad((string) $n, strlen($m[2]), '0', STR_PAD_LEFT);
+                }
+
+                continue;
+            }
+            $labels[] = $line;
+        }
+
+        return array_values(array_filter($labels, fn ($l) => $l !== '' && mb_strlen($l) <= 250));
     }
 
     private static function date(string|float|bool|null $value): ?string

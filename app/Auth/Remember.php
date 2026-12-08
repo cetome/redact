@@ -23,7 +23,7 @@ use Illuminate\Support\Facades\Cookie;
  *    (no passwords): revoking sessions voids every remembered device, and
  *    User::revokeSessions() also cycles the remember token, as does signing out.
  *  - Never for sandbox guests. A remembered session is not a recent sign-in
- *    (RequireRecentAuth) nor a passkey session (staff console).
+ *    (RequireRecentAuth) and opens the staff console only after one confirmation (EnsureStaff).
  */
 class Remember
 {

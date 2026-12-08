@@ -126,19 +126,24 @@ class SessionSecurityTest extends TestCase
         $this->signedIn($user, SignIn::PASSKEY)->get('/admin')->assertNotFound();
     }
 
-    public function test_staff_need_a_passkey_session_for_the_console(): void
+    public function test_staff_open_the_console_with_any_sign_in_of_this_session(): void
     {
         (new RolesSeeder)->run();
         $staff = $this->makeUser();
         $staff->assignRole('staff');
 
-        $this->signedIn($staff, SignIn::EMAIL_LINK)->get('/admin')
+        // Owner 2026-11-16: a sign-in is a sign-in, whatever the method (camera busy, mailbox down).
+        foreach ([SignIn::EMAIL_LINK, SignIn::EMAIL_CODE, SignIn::PASSKEY_UNVERIFIED, SignIn::PASSKEY] as $method) {
+            $this->signedIn($staff, $method)->get('/admin')->assertOk();
+        }
+
+        // A session re-created by "Keep me signed in" proved nothing yet: one confirmation, then in.
+        $this->signedIn($staff, SignIn::REMEMBER)->get('/admin')
             ->assertRedirect(route('auth.confirm'))
-            ->assertSessionHas('error', __('auth.staff_passkey_required'));
+            ->assertSessionHas('error', __('auth.staff_confirm_required'));
 
-        $this->signedIn($staff, SignIn::PASSKEY_UNVERIFIED)->get('/admin')->assertRedirect(route('auth.confirm'));
-
-        $this->signedIn($staff, SignIn::PASSKEY)->get('/admin')->assertOk();
+        $this->signedIn($staff, SignIn::REMEMBER)->withSession(['auth.confirmed_at' => time()])
+            ->get('/admin')->assertOk();
     }
 
     public function test_make_staff_creates_roles_and_grants_them(): void

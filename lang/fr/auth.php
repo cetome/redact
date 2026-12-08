@@ -12,7 +12,7 @@ return [
     'recent_required' => 'Merci de confirmer votre identité d’abord.',
     'too_many' => 'Trop de tentatives. Patientez quelques minutes puis réessayez.',
     'signed_out' => 'Vous êtes déconnecté. À bientôt.',
-    'staff_passkey_required' => 'La console exige une clé d’accès. Confirmez votre identité avec votre clé d’accès.',
+    'staff_confirm_required' => 'Cette session a été maintenue ouverte. Confirmez votre identité une fois pour ouvrir la console.',
 
     'fields' => [
         'email' => 'Adresse e-mail',
@@ -95,8 +95,6 @@ return [
         'heading' => 'Confirmez votre identité',
         'lead' => 'Cette action est sensible, nous devons vérifier que c’est bien vous.',
         'again' => 'Merci, c’est confirmé. Cliquez à nouveau sur le bouton pour terminer.',
-        'staff_note' => 'La console cetome exige une clé d’accès avec votre code PIN ou votre biométrie. Un code par e-mail ne suffit pas.',
-        'staff_no_passkey' => 'La console cetome exige une clé d’accès. Confirmez d’abord avec un code par e-mail, puis ajoutez une clé d’accès sur la page de votre compte.',
         'with_passkey' => 'Avec votre clé d’accès',
         'use_passkey' => 'Utiliser ma clé d’accès',
         'with_email' => 'Avec un code par e-mail',

@@ -49,6 +49,7 @@ return [
     'with_justification' => 'avec justification',
     'not_walked' => 'REDact n’utilise pas cet arbre pour cet élément',
     'einfo_unplaced' => 'E.Info non identifiée',
+    'einfo_at_import' => 'E.Info choisie à l’import',
     'level' => 'Niveau :rank',
     'matrix_cells' => 'Cases de la matrice',
     'cells_changed' => '{0} Aucune case ne change|{1} :count case change|[2,*] :count cases changent',

@@ -81,8 +81,8 @@ class SignIn
     }
 
     /**
-     * The signed-in person proved it again (recent.auth). A verified passkey
-     * also lifts the session to the "passkey" method, which the console needs.
+     * The signed-in person proved it again (recent.auth, or a remembered session opening the
+     * console). A verified passkey also lifts the session to the "passkey" method.
      */
     public function confirmed(Request $request, User $user, string $method): void
     {

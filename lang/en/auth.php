@@ -13,7 +13,7 @@ return [
     'recent_required' => 'Please confirm it’s you first.',
     'too_many' => 'Too many attempts. Please wait a few minutes and try again.',
     'signed_out' => 'You are signed out. See you soon.',
-    'staff_passkey_required' => 'The console needs a passkey. Please confirm it’s you with your passkey.',
+    'staff_confirm_required' => 'This session was kept signed in. Please confirm it’s you once to open the console.',
 
     'fields' => [
         'email' => 'E-mail address',
@@ -96,8 +96,6 @@ return [
         'heading' => 'Confirm it’s you',
         'lead' => 'This action is sensitive, so we need to check it’s really you.',
         'again' => 'Thanks, it’s confirmed. Click the button again to finish.',
-        'staff_note' => 'The cetome console needs a passkey with your PIN or biometrics. An e-mail code is not enough.',
-        'staff_no_passkey' => 'The cetome console needs a passkey. Confirm with an e-mail code first, then add a passkey on your account page.',
         'with_passkey' => 'With your passkey',
         'use_passkey' => 'Use my passkey',
         'with_email' => 'With a code by e-mail',

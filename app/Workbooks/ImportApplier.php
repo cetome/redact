@@ -181,7 +181,10 @@ final class ImportApplier
             $label = ($code ?? __('import.einfo_unplaced')).' · '.($item?->label() ?? ($plan['items'][$entry['item']]['label'] ?? ''));
             $current = $item && $code ? ($texts[$code.'|'.$item->id] ?? '') : '';
             $row = $this->row($label, self::excerpt($current), self::excerpt((string) $entry['text']));
-            if ($code === null) {
+            if ($code === null && $item === null && $this->candidates($entry, $plan['items'][$entry['item']]['list'] ?? null) !== []) {
+                // The item does not exist yet: its E.Info is chosen from the rules when it is created.
+                $row['label'] = __('import.einfo_at_import').' · '.($plan['items'][$entry['item']]['label'] ?? '');
+            } elseif ($code === null) {
                 $row['status'] = 'skip';
             } elseif ($current !== '' && trim($current) === trim((string) $entry['text'])) {
                 $row['status'] = 'same';
@@ -365,7 +368,7 @@ final class ImportApplier
                 $existing = $this->version->inventoryItems()->create([
                     'list' => $item['list'],
                     'code' => $code,
-                    'name' => mb_substr((string) ($item['name'] ?: $item['label']), 0, 200),
+                    'name' => self::nameOf($item, $code),
                     'description' => $description ?: null,
                     'attributes' => $attributes,
                     'position' => (int) $this->version->inventoryItems()->where('list', $item['list'])->max('position') + 1,
@@ -375,6 +378,15 @@ final class ImportApplier
             } else {
                 $merged = array_merge((array) $existing->getAttribute('attributes'), $attributes);
                 $existing->fill(['attributes' => $merged, 'updated_by' => $by->id]);
+                // An item imported before identifiers were kept (numbered by REDact, named by the
+                // person's identifier) takes the identifier as its code.
+                $own = (string) ($item['code'] ?? '');
+                $numbered = preg_match('/^'.preg_quote((string) ($definition['code_prefix'] ?? ''), '/').'\d+$/i', (string) $existing->code) === 1;
+                if ($own !== '' && $numbered && Mapping::normalise((string) $existing->name) === Mapping::normalise($own)
+                    && $this->freeCode($definition, $own) === $own) {
+                    $existing->code = $own;
+                    $existing->name = self::nameOf($item, $own);
+                }
                 if ($description !== null && $description !== '') {
                     $existing->description = $description;
                 }
@@ -420,56 +432,75 @@ final class ImportApplier
      */
     private function applyWalks(array $walks, User $by, Provenance $provenance): array
     {
-        $assessment = Assessment::for($this->version->fresh() ?? $this->version);
         $done = 0;
-        $skipped = 0;
-        foreach ($walks as $walk) {
-            $item = $this->matches[$walk['item']] ?? null;
-            if (! $item) {
-                $skipped++;
-
-                continue;
+        // A walk may only open once another is recorded (ACM-2 after ACM-1, SCM-2 after SCM-1…):
+        // what could not be recorded is tried again with the walks recorded so far, until nothing moves.
+        for ($round = 0; $round < 12 && $walks !== []; $round++) {
+            $assessment = Assessment::for($this->version->fresh() ?? $this->version);
+            $left = [];
+            foreach ($walks as $index => $walk) {
+                if ($this->applyWalk($assessment, $walk, $by, $provenance)) {
+                    $done++;
+                } else {
+                    $left[$index] = $walk;
+                }
             }
-            $recorded = false;
-            foreach ($assessment->standards() as $standard) {
-                $targets = array_filter($assessment->targets($standard, $walk['requirement']), fn ($t) => $t?->id === $item->id);
-                $tree = $this->pack->tree($standard, $walk['requirement']);
-                if ($targets === [] || ! $tree) {
-                    continue;
-                }
-                $node = $walk['node'] && in_array($walk['node'], $tree->decisionNodes(), true) ? $walk['node'] : null;
-                $verdict = $walk['verdict'] ? Verdict::tryFrom((string) $walk['verdict']) : null;
-                if ($node && $verdict && ! $tree->allows($node, $verdict)) {
-                    $verdict = null;
-                }
-                $evaluation = Evaluation::query()->firstOrNew([
-                    'product_version_id' => $this->version->id, 'standard' => $standard,
-                    'requirement' => $walk['requirement'], 'inventory_item_id' => $item->id,
-                ]);
-                if ($node && $evaluation->decision_node !== $node) {
-                    $evaluation->decision_node = $node;
-                    $evaluation->path = null;
-                }
-                if ($verdict) {
-                    $evaluation->verdict = $verdict;
-                }
-                if ($walk['justification'] ?? null) {
-                    $evaluation->justification = mb_substr((string) $walk['justification'], 0, self::MAX_TEXT);
-                }
-                if (! $evaluation->exists && ! $evaluation->decision_node && ! $evaluation->verdict && ! $evaluation->justification) {
-                    continue;
-                }
-                $evaluation->updated_by = $by->id;
-                $evaluation->save();
-                if ($evaluation->justification && ($walk['justification'] ?? null)) {
-                    $provenance->mark('evaluation', $evaluation->id, 'justification', Origin::Imported, (string) $evaluation->justification, null, $by);
-                }
-                $recorded = true;
+            if (count($left) === count($walks)) {
+                break;
             }
-            $recorded ? $done++ : $skipped++;
+            $walks = $left;
         }
 
-        return [$done, $skipped];
+        return [$done, count($walks)];
+    }
+
+    /** @param  array<string, mixed>  $walk */
+    private function applyWalk(Assessment $assessment, array $walk, User $by, Provenance $provenance): bool
+    {
+
+        $item = $this->matches[$walk['item']] ?? null;
+        if (! $item) {
+            return false;
+        }
+        $recorded = false;
+        foreach ($assessment->standards() as $standard) {
+            $targets = array_filter($assessment->targets($standard, $walk['requirement']), fn ($t) => $t?->id === $item->id);
+            $tree = $this->pack->tree($standard, $walk['requirement']);
+            if ($targets === [] || ! $tree) {
+                continue;
+            }
+            $node = $walk['node'] && in_array($walk['node'], $tree->decisionNodes(), true) ? $walk['node'] : null;
+            $verdict = $walk['verdict'] ? Verdict::tryFrom((string) $walk['verdict']) : null;
+            if ($node && $verdict && ! $tree->allows($node, $verdict)) {
+                $verdict = null;
+            }
+            $evaluation = Evaluation::query()->firstOrNew([
+                'product_version_id' => $this->version->id, 'standard' => $standard,
+                'requirement' => $walk['requirement'], 'inventory_item_id' => $item->id,
+            ]);
+            if ($node && $evaluation->decision_node !== $node) {
+                $evaluation->decision_node = $node;
+                $evaluation->path = null;
+            }
+            if ($verdict) {
+                $evaluation->verdict = $verdict;
+            }
+            if ($walk['justification'] ?? null) {
+                $evaluation->justification = mb_substr((string) $walk['justification'], 0, self::MAX_TEXT);
+            }
+            if (! $evaluation->exists && ! $evaluation->decision_node && ! $evaluation->verdict && ! $evaluation->justification) {
+                continue;
+            }
+            $evaluation->updated_by = $by->id;
+            $evaluation->save();
+            if ($evaluation->justification && ($walk['justification'] ?? null)) {
+                $provenance->mark('evaluation', $evaluation->id, 'justification', Origin::Imported, (string) $evaluation->justification, null, $by);
+            }
+            $recorded = true;
+        }
+
+        return $recorded;
+
     }
 
     /**
@@ -619,12 +650,7 @@ final class ImportApplier
      */
     private function guessCode(array $entry, ?InventoryItem $item, ?string $list): ?string
     {
-        $candidates = [];
-        foreach ($this->pack->einfo() as $code => $definition) {
-            if (($definition['list'] ?? null) === ($item->list ?? $list) && WorkbookExport::matchesAny((string) $code, (array) $entry['patterns'])) {
-                $candidates[] = (string) $code;
-            }
-        }
+        $candidates = $this->candidates($entry, $item->list ?? $list);
         if ($candidates === []) {
             return null;
         }
@@ -640,6 +666,24 @@ final class ImportApplier
         }
 
         return count($candidates) === 1 ? $candidates[0] : null;
+    }
+
+    /**
+     * The E.Info items of a list that a text's column can hold.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return list<string>
+     */
+    private function candidates(array $entry, ?string $list): array
+    {
+        $candidates = [];
+        foreach ($this->pack->einfo() as $code => $definition) {
+            if (($definition['list'] ?? null) === $list && WorkbookExport::matchesAny((string) $code, (array) $entry['patterns'])) {
+                $candidates[] = (string) $code;
+            }
+        }
+
+        return $candidates;
     }
 
     /**
@@ -713,11 +757,34 @@ final class ImportApplier
         return $out;
     }
 
+    /**
+     * The name of a new item: the one read, else (an identifier alone in the key cell, the name
+     * being the description next to it) a short description, else nothing more than the code.
+     *
+     * @param  array<string, mixed>  $item
+     */
+    private static function nameOf(array $item, string $code): ?string
+    {
+        $name = trim((string) ($item['name'] ?? ''));
+        if (Mapping::normalise($name) === Mapping::normalise($code)) {
+            $name = '';
+        }
+        $description = trim((string) ($item['description'] ?? ''));
+        if ($name === '' && $description !== '' && mb_strlen($description) <= 120 && ! str_contains($description, "\n")) {
+            $name = $description;
+        }
+        if ($name === '') {
+            $name = trim((string) ($item['label'] ?? ''));
+        }
+
+        return $name === '' || Mapping::normalise($name) === Mapping::normalise($code) ? null : mb_substr($name, 0, 200);
+    }
+
     /** @param  array<string, mixed>  $definition */
     private function freeCode(array $definition, ?string $wanted): string
     {
         $taken = $this->version->inventoryItems()->where('list', $definition['key'])->pluck('code')->map(fn ($c) => strtoupper((string) $c))->all();
-        if ($wanted && ! in_array(strtoupper($wanted), $taken, true) && mb_strlen($wanted) <= 20) {
+        if ($wanted && ! in_array(strtoupper($wanted), $taken, true) && mb_strlen($wanted) <= 80) {
             return $wanted;
         }
         $prefix = (string) ($definition['code_prefix'] ?? '');

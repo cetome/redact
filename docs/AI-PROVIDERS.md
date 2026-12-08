@@ -40,8 +40,8 @@ REDACT_AI_API_KEY=...
 
 ## Option 2: the console (no file to edit)
 
-Make yourself super-admin (`php artisan redact:make-staff you@example.com --super`), sign in with a
-passkey, then open **Console → AI settings** (`/admin/ai`):
+Make yourself super-admin (`php artisan redact:make-staff you@example.com --super`), sign in, then
+open **Console → AI settings** (`/admin/ai`):
 
 - choose the provider (Claude, ChatGPT, Gemini or an OpenAI-compatible API), the model id (with
   suggestions), the base URL when needed, and paste the API key;

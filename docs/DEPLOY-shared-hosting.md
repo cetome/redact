@@ -177,7 +177,7 @@ purge of unconfirmed accounts.
 ## 6. Your first cetome staff account
 
 1. Open `https://redact.example.com/register`, create your account, confirm the e-mail.
-2. Add a passkey from the welcome page (the staff console requires one).
+2. Add a passkey from the welcome page (recommended for staff accounts).
 3. Over SSH: `PHP artisan redact:make-staff you@example.com --super`
 4. The console is at `/admin`.
 

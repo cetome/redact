@@ -91,10 +91,29 @@ final class Mapping
         }
         // Booleans also read as TRUE/FALSE or Yes/No
         if ($this->map($spec) !== [] && array_key_exists('true', $this->map($spec))) {
-            return match ($wanted) {
+            $bool = match ($wanted) {
                 'true', 'yes', 'oui', '1', 'x' => true,
                 'false', 'no', 'non', '0' => false,
                 default => null,
+            };
+            if ($bool !== null) {
+                return $bool;
+            }
+        }
+        // "Security" where the dropdown says "Security asset" (other versions of a template), and
+        // back: the only label that starts with the text, or that the text starts with.
+        $close = [];
+        foreach ($this->map($spec) as $value => $text) {
+            $text = self::normalise($text);
+            if ($text !== '' && (str_starts_with($text, $wanted.' ') || str_starts_with($wanted, $text.' '))) {
+                $close[] = (string) $value;
+            }
+        }
+        if (count($close) === 1) {
+            return match ($close[0]) {
+                'true' => true,
+                'false' => false,
+                default => $close[0],
             };
         }
 

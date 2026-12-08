@@ -17,6 +17,7 @@ return [
     'file_errors' => 'Fichiers non lus',
     'documents_added' => '{1} :count document a été ajouté pour l’IA.|[2,*] :count documents ont été ajoutés pour l’IA.',
     'applied' => '{0} Rien n’a été importé.|{1} :count modification a été importée de vos classeurs.|[2,*] :count modifications ont été importées de vos classeurs.',
+    'prefilled' => '{1} :count texte E.Info a été rempli depuis l’inventaire et enregistré.|[2,*] :count textes E.Info ont été remplis depuis l’inventaire et enregistrés.',
     'skipped' => '{1} :count ligne a été laissée de côté (arbre non évalué dans REDact ou E.Info non placée).|[2,*] :count lignes ont été laissées de côté (arbre non évalué dans REDact ou E.Info non placée).',
     'current' => 'Dans REDact aujourd’hui',
     'new' => 'Dans le classeur',

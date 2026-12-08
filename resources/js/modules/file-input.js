@@ -39,15 +39,28 @@ document.querySelectorAll('input[type="file"][data-auto-upload]').forEach((input
             return;
         }
         if (list) {
-            list.replaceChildren(...files.map((file) => {
+            // One line says it is uploading, then one row per file: the name shortened inside the box
+            // (its extension always shown, the whole name on hover), the size at the end.
+            const head = document.createElement('li');
+            head.className = 'a-upload-head';
+            head.textContent = input.dataset.uploading || '';
+            list.replaceChildren(head, ...files.map((file) => {
+                const dot = file.name.lastIndexOf('.');
+                const cut = dot > 0 && file.name.length - dot <= 8 ? dot : file.name.length;
                 const item = document.createElement('li');
+                item.title = file.name;
                 const name = document.createElement('span');
                 name.className = 'a-upload-name';
-                name.textContent = file.name;
-                const state = document.createElement('span');
-                state.className = 'a-upload-state';
-                state.textContent = `${size(file.size)} · ${input.dataset.uploading || ''}`;
-                item.append(name, state);
+                const stem = document.createElement('span');
+                stem.className = 'a-upload-stem';
+                stem.textContent = file.name.slice(0, cut);
+                const extension = document.createElement('span');
+                extension.textContent = file.name.slice(cut);
+                name.append(stem, extension);
+                const weight = document.createElement('span');
+                weight.className = 'a-upload-size';
+                weight.textContent = size(file.size);
+                item.append(name, weight);
                 return item;
             }));
             list.hidden = false;
@@ -55,5 +68,14 @@ document.querySelectorAll('input[type="file"][data-auto-upload]').forEach((input
         form.dataset.sending = '1';
         form.setAttribute('aria-busy', 'true');
         form.requestSubmit();
+        // After the form took its values: nothing else can be chosen or changed while it sends.
+        form.querySelectorAll('select, label.a-btn').forEach((control) => {
+            control.setAttribute('aria-disabled', 'true');
+            control.classList.add('is-sending');
+        });
+        const chosen = form.querySelector('[data-file-name]');
+        if (chosen) {
+            chosen.hidden = true;
+        }
     });
 });

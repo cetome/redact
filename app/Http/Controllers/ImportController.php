@@ -160,8 +160,11 @@ class ImportController extends Controller
         $counts = (new ImportApplier($version, $pack))->apply($stored['plan'], array_values($data['parts']), $request->user());
         Cache::forget($this->cacheKey($token));
 
-        $total = array_sum(array_diff_key($counts, ['skipped' => true]));
+        $total = array_sum(array_diff_key($counts, ['skipped' => true, 'prefilled' => true]));
         $message = trans_choice('import.applied', $total, ['count' => $total]);
+        if (($counts['prefilled'] ?? 0) > 0) {
+            $message .= ' '.trans_choice('import.prefilled', $counts['prefilled'], ['count' => $counts['prefilled']]);
+        }
         if ($counts['skipped'] > 0) {
             $message .= ' '.trans_choice('import.skipped', $counts['skipped'], ['count' => $counts['skipped']]);
         }

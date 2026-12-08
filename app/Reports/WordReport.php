@@ -326,6 +326,55 @@ final class WordReport
     }
 
     /**
+     * The title bar of a block whose text follows at full width (a risk, an inventory item, a
+     * decision, an object's E.Info): long texts are read as paragraphs, never squeezed into the
+     * narrow cells of a wide table (owner 2026-12-08). One shaded row: the title, then badges.
+     *
+     * @param  list<array{0: string, 1: string|null, 2: string|null, 3?: float}>  $badges  label, fill, colour, width in percent
+     */
+    private function bar(AbstractContainer $container, string $title, array $badges = [], string $subtitle = ''): void
+    {
+        $used = 0.0;
+        foreach ($badges as $badge) {
+            $used += $badge[3] ?? 18;
+        }
+        $table = $this->table($container);
+        $table->addRow(null, ['cantSplit' => true]);
+        $cell = $this->cell($table, 100 - $used, self::ROW, ['valign' => 'center']);
+        $this->paragraph($cell, $title, ['bold' => true, 'size' => 10, 'after' => 0], ['keepNext' => true]);
+        if ($subtitle !== '') {
+            $this->paragraph($cell, $subtitle, ['size' => 8, 'color' => self::MUTED, 'after' => 0], ['keepNext' => true]);
+        }
+        foreach ($badges as $badge) {
+            $this->paragraph($this->cell($table, $badge[3] ?? 18, $badge[1] ?? self::ROW, ['valign' => 'center']), $badge[0],
+                ['bold' => true, 'size' => 9, 'color' => $badge[2] ?? null, 'after' => 0], ['alignment' => 'center', 'keepNext' => true]);
+        }
+    }
+
+    /** A small label, then its text at full width under a bar. Nothing when the text is empty. */
+    private function under(AbstractContainer $container, string $label, string $text, int $size = 10): void
+    {
+        $text = trim($this->clean($text));
+        if ($text === '') {
+            return;
+        }
+        if ($label !== '') {
+            $this->paragraph($container, $label, ['bold' => true, 'size' => 8, 'color' => self::LABEL, 'before' => 80, 'after' => 20], ['keepNext' => true, 'indentation' => ['left' => 100]]);
+        }
+        foreach (preg_split('/\n+/', $text) ?: [] as $line) {
+            $this->paragraph($container, $line, ['size' => $size, 'after' => 60, 'before' => $label === '' ? 60 : 0], ['indentation' => ['left' => 100]]);
+        }
+    }
+
+    /** @return array{0: string, 1: string, 2: string, 3: float} the badge of a verdict for bar() */
+    private function verdictBadge(?string $verdict, float $percent = 18): array
+    {
+        [$fill, $color] = self::VERDICT_FILL[$verdict ?? 'pending'] ?? self::VERDICT_FILL['pending'];
+
+        return [$verdict ? __('verdicts.'.$verdict) : __('reports.not_evaluated'), $fill, $color, $percent];
+    }
+
+    /**
      * Two columns, the label bold on the light row fill (30 / 70).
      *
      * @param  array<string, string>  $rows
@@ -654,59 +703,28 @@ final class WordReport
 
             return;
         }
-        $table = $this->table($section);
-        $this->headerRow($table, [
-            '#' => 5,
-            __('reports.columns.threat') => 27,
-            __('reports.columns.stride') => 10,
-            __('reports.columns.score') => 11,
-            __('reports.columns.level') => 13,
-            __('reports.columns.remediation') => 21,
-            __('reports.columns.residual') => 13,
-        ]);
+        // One block per risk: the threat and its levels in a bar, the texts at full width below.
         foreach ($risks['entries'] as $entry) {
-            $table->addRow(null, ['cantSplit' => true]);
-            $this->textCell($table, 5, (string) $entry['number'], ['size' => 9]);
-
-            $threat = $this->cell($table, 27);
-            $this->paragraph($threat, $entry['threat'], ['bold' => true, 'size' => 9, 'after' => 40]);
-            foreach (array_filter([$entry['description'], $entry['risk']]) as $text) {
-                $this->lines($threat, $text, ['size' => 8, 'after' => 40], '');
-            }
-            $refs = array_filter([
+            $level = $entry['level'];
+            $residual = $entry['residual'];
+            $this->bar($section, $entry['number'].' · '.$entry['threat'], [
+                [$entry['score'] !== null ? $entry['impact'].' × '.$entry['likelihood'].' = '.$entry['score'] : '—', null, null, 16],
+                [$level['name'] ?? '—', $level['color'] ?? null, $level ? 'FFFFFF' : self::PLACEHOLDER, 16],
+                [__('reports.columns.residual').': '.($residual['name'] ?? '—'), $residual['color'] ?? null, $residual ? 'FFFFFF' : self::PLACEHOLDER, 22],
+            ], implode(' · ', array_filter([
+                $entry['stride'] !== [] ? __('reports.columns.stride').': '.implode(', ', $entry['stride']) : '',
                 $entry['articles'] !== [] ? __('reports.articles_list', ['list' => implode(', ', $entry['articles'])]) : '',
                 $entry['requirements'] !== [] ? __('reports.requirements_list', ['list' => implode(', ', $entry['requirements'])]) : '',
-            ]);
-            if ($refs !== []) {
-                $this->paragraph($threat, implode(' · ', $refs), ['size' => 8, 'color' => self::MUTED, 'after' => 0]);
-            }
-
-            $this->textCell($table, 10, implode(', ', $entry['stride']), ['size' => 8]);
-            $this->textCell($table, 11, $entry['score'] !== null ? $entry['impact'].' × '.$entry['likelihood'].' = '.$entry['score'] : '', ['size' => 9]);
-            $this->levelCell($table, 13, $entry['level']);
-
-            $remediation = $this->cell($table, 21);
-            $this->lines($remediation, $entry['remediation'], ['size' => 9, 'after' => 40], '—');
-            if ($entry['implementation'] !== '') {
-                $this->paragraph($remediation, __('reports.columns.implementation'), ['bold' => true, 'size' => 8, 'color' => self::LABEL, 'after' => 20]);
-                $this->lines($remediation, $entry['implementation'], ['size' => 8, 'after' => 20], '');
-            }
-
-            $residual = $this->levelCell($table, 13, $entry['residual']);
+            ])));
             if ($entry['residual_worse']) {
-                $this->paragraph($residual, __('reports.residual_worse'), ['bold' => true, 'size' => 8, 'color' => self::RED, 'after' => 0], ['alignment' => 'center']);
+                $this->paragraph($section, __('reports.residual_worse'), ['bold' => true, 'size' => 9, 'color' => self::RED, 'before' => 60, 'after' => 0], ['indentation' => ['left' => 100]]);
             }
+            $this->under($section, __('reports.columns.threat'), (string) $entry['description']);
+            $this->under($section, __('reports.columns.risk'), (string) $entry['risk']);
+            $this->under($section, __('reports.columns.remediation'), (string) $entry['remediation']);
+            $this->under($section, __('reports.columns.implementation'), (string) $entry['implementation']);
+            $this->spacer($section, 160);
         }
-        $this->spacer($section);
-    }
-
-    /** @param  array{name: string, color: string}|null  $level */
-    private function levelCell(Table $table, float $percent, ?array $level): Cell
-    {
-        $cell = $this->cell($table, $percent, $level['color'] ?? null);
-        $this->paragraph($cell, $level['name'] ?? '—', ['bold' => true, 'size' => 9, 'color' => $level ? 'FFFFFF' : self::PLACEHOLDER, 'after' => 0], ['alignment' => 'center']);
-
-        return $cell;
     }
 
     private function inventory(Section $section): void
@@ -719,25 +737,30 @@ final class WordReport
 
                 continue;
             }
-            $weights = count($list['fields']) + 2;
-            $each = 64 / $weights;
-            $columns = [__('reports.columns.code') => 14, __('reports.columns.name') => 22];
-            foreach ($list['fields'] as $field) {
-                $columns[$field['label']] = $each;
-            }
-            $columns[__('reports.columns.description')] = $each * 2;
-            $table = $this->table($section);
-            $this->headerRow($table, $columns);
+            // One block per item: code and name in a bar, the description at full width, then
+            // the answered fields two by two (a column per field made twenty unreadable columns).
             foreach ($list['items'] as $item) {
-                $table->addRow(null, ['cantSplit' => true]);
-                $this->textCell($table, 14, $item['code'], ['bold' => true, 'size' => 9]);
-                $this->textCell($table, 22, $item['name'], ['size' => 9]);
+                $this->bar($section, trim($item['code'].' · '.$item['name'], ' ·'));
+                $this->under($section, '', (string) $item['description']);
+                $answered = [];
                 foreach ($list['fields'] as $field) {
-                    $this->textCell($table, $each, $item['values'][$field['key']] ?? '', ['size' => 9]);
+                    $value = trim((string) ($item['values'][$field['key']] ?? ''));
+                    if ($value !== '' && $value !== '—') {
+                        $answered[] = [$field['label'], $value];
+                    }
                 }
-                $this->textCell($table, $each * 2, $item['description'], ['size' => 9]);
+                if ($answered !== []) {
+                    $table = $this->table($section);
+                    foreach (array_chunk($answered, 2) as $pair) {
+                        $table->addRow(null, ['cantSplit' => true]);
+                        foreach ([0, 1] as $n) {
+                            $this->paragraph($this->cell($table, 24, isset($pair[$n]) ? self::LIGHT : null), $pair[$n][0] ?? '', ['size' => 8, 'color' => self::LABEL, 'after' => 0]);
+                            $this->textCell($table, 26, $pair[$n][1] ?? '', ['size' => 9], null, '');
+                        }
+                    }
+                }
+                $this->spacer($section, 160);
             }
-            $this->spacer($section);
         }
 
         if ($this->data->relations !== []) {
@@ -804,39 +827,30 @@ final class WordReport
             foreach ($standard['requirements'] as $requirement) {
                 $this->heading($section, $requirement['code'].' · '.$requirement['title'], 3);
                 $this->requirementMeta($section, $requirement);
-                $table = $this->table($section);
-                $this->headerRow($table, [
-                    ($requirement['targets_label'] ?? __('reports.columns.object')) => 22,
-                    __('reports.columns.node') => 18,
-                    __('reports.columns.verdict') => 14,
-                    __('reports.columns.justification') => 46,
-                ]);
                 foreach ($requirement['rows'] as $row) {
-                    $table->addRow(null, ['cantSplit' => true]);
-                    $this->textCell($table, 22, $row['object'], ['size' => 9]);
-                    $node = $this->cell($table, 18);
-                    $this->paragraph($node, $row['reference'] ?: '—', ['size' => 9, 'after' => 0, 'color' => $row['reference'] ? null : self::PLACEHOLDER]);
+                    $badges = [[$row['reference'] ?: '—', null, $row['reference'] ? null : self::PLACEHOLDER, 24], $this->verdictBadge($row['verdict'])];
+                    $this->bar($section, (string) $row['object'], $badges);
                     if ($row['bucket'] === 'invalid') {
-                        $this->paragraph($node, __('reports.invalid_end'), ['bold' => true, 'size' => 8, 'color' => self::RED, 'after' => 0]);
+                        $this->paragraph($section, __('reports.invalid_end'), ['bold' => true, 'size' => 9, 'color' => self::RED, 'before' => 60, 'after' => 0], ['indentation' => ['left' => 100]]);
                     }
-                    $this->verdictCell($table, 14, $row['verdict']);
-                    $justification = $this->cell($table, 46);
-                    $this->lines($justification, $row['justification'], ['size' => 9, 'after' => 0], __('reports.no_justification'));
+                    if (trim((string) $row['justification']) === '') {
+                        $this->paragraph($section, __('reports.no_justification'), ['italic' => true, 'size' => 9, 'color' => self::PLACEHOLDER, 'before' => 60, 'after' => 60], ['indentation' => ['left' => 100]]);
+                    } else {
+                        $this->under($section, '', (string) $row['justification']);
+                    }
                     if ($row['justified'] === false || $row['to_check']) {
-                        $this->paragraph($justification, $row['justified_label'], ['bold' => true, 'size' => 8, 'color' => self::AMBER, 'after' => 0]);
+                        $this->paragraph($section, $row['justified_label'], ['bold' => true, 'size' => 8, 'color' => self::AMBER, 'after' => 60], ['indentation' => ['left' => 100]]);
                     }
+                    $this->spacer($section, 100);
                 }
                 // Not walked: the verdict follows from another walk, or a link is still missing.
                 foreach ($requirement['follows'] ?? [] as $follow) {
-                    $table->addRow(null, ['cantSplit' => true]);
-                    $this->textCell($table, 22, $follow['object'], ['size' => 9]);
-                    $this->textCell($table, 18, 'DT.'.$follow['source'], ['size' => 9]);
-                    $this->verdictCell($table, 14, $follow['state'] === 'fail' ? 'FAIL' : null);
-                    $this->textCell($table, 46, $follow['state'] === 'fail'
+                    $this->bar($section, (string) $follow['object'], [['DT.'.$follow['source'], null, null, 24], $this->verdictBadge($follow['state'] === 'fail' ? 'FAIL' : null)]);
+                    $this->under($section, '', $follow['state'] === 'fail'
                         ? __('evaluations.follows.badge', ['code' => $follow['source']]).'. '.__('evaluations.follows.help', ['code' => $follow['source']])
-                        : __('evaluations.follows.unlinked_help', ['code' => $follow['source']]), ['size' => 9]);
+                        : __('evaluations.follows.unlinked_help', ['code' => $follow['source']]), 9);
+                    $this->spacer($section, 100);
                 }
-                $this->spacer($section);
             }
         }
     }
@@ -924,27 +938,31 @@ final class WordReport
 
                 continue;
             }
-            $table = $this->table($section);
-            $this->headerRow($table, [
-                __('reports.columns.object') => 22,
-                __('reports.columns.einfo') => 30,
-                __('reports.columns.documentation') => 48,
-            ]);
+            $byObject = [];
             foreach ($rows as $row) {
-                $table->addRow(null, ['cantSplit' => true]);
-                $this->textCell($table, 22, $row['object'], ['size' => 9]);
-                $code = $this->cell($table, 30);
-                $this->paragraph($code, $row['code'], ['bold' => true, 'size' => 8, 'color' => self::BRAND, 'after' => 20]);
-                if ($row['label'] !== '') {
-                    $this->paragraph($code, $row['label'], ['size' => 8, 'color' => self::LABEL, 'after' => 0]);
-                }
-                $this->textCell($table, 48, $row['text'], ['size' => 9], null, __('reports.einfo_missing'));
+                $byObject[(string) $row['object']][] = $row;
             }
-            $this->spacer($section);
+            foreach ($byObject as $object => $entries) {
+                $documented = array_values(array_filter($entries, fn (array $row) => trim((string) $row['text']) !== ''));
+                $missing = array_values(array_filter($entries, fn (array $row) => trim((string) $row['text']) === ''));
+                $this->bar($section, $object !== '' ? $object : __('reports.columns.object'), [[count($documented).' / '.count($entries), null, null, 16]]);
+                foreach ($documented as $row) {
+                    $run = $section->addTextRun(['spaceBefore' => 100, 'spaceAfter' => 20, 'keepNext' => true, 'indentation' => ['left' => 100]]);
+                    $run->addText($this->clean((string) $row['code']), $this->font(['bold' => true, 'size' => 9, 'color' => self::BRAND]));
+                    if ($row['label'] !== '') {
+                        $run->addText($this->clean('  '.$row['label']), $this->font(['size' => 8, 'color' => self::LABEL]));
+                    }
+                    $this->under($section, '', (string) $row['text']);
+                }
+                if ($missing !== []) {
+                    $this->paragraph($section, rtrim(__('reports.einfo_missing'), '.').': '.implode(', ', array_map(fn (array $row) => preg_replace('/^E\.Info\./', '', (string) $row['code']), $missing)),
+                        ['italic' => true, 'size' => 8, 'color' => self::PLACEHOLDER, 'before' => 80, 'after' => 0], ['indentation' => ['left' => 100]]);
+                }
+                $this->spacer($section, 160);
+            }
         }
     }
 
-    /** The overall verdicts of the reviewers (CRAted's summary cards). */
     private function overallVerdicts(Section $section): void
     {
         $overall = $this->data->reviews['overall'];

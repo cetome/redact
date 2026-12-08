@@ -135,15 +135,20 @@
       background-color: var(--c-surface); box-shadow: var(--a-shadow-pop); white-space: normal; overflow: visible; color: var(--c-ink);
     }
   }
-  /* Files being sent (documents panel, modules/file-input.js): name, size, a turning mark. */
-  .a-upload-list { display: grid; gap: 0.25rem; margin-top: 0.5rem; border: 1px solid var(--c-line); border-radius: var(--radius-lg); padding: 0.4rem 0.75rem; font-size: var(--text-label); }
+  /* Files being sent (documents panel, modules/file-input.js): a line that says so, then one row
+     per file. Nothing leaves the box: the name shortens (extension kept), the size stays at the end. */
+  .a-upload-list { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin-top: 0.5rem; overflow: hidden; border: 1px solid var(--c-line); border-radius: var(--radius-lg); background-color: var(--c-surface); font-size: var(--text-label); }
   .a-upload-list[hidden] { display: none; }
-  .a-upload-list li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; }
-  .a-upload-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--c-ink); }
-  .a-upload-state { display: inline-flex; flex-shrink: 0; align-items: center; gap: 0.4rem; color: var(--c-ink-muted); }
-  .a-upload-state::after { content: ""; width: 0.8rem; height: 0.8rem; border: 2px solid var(--c-line-strong); border-top-color: var(--c-link); border-radius: 50%; animation: a-upload-turn 0.8s linear infinite; }
+  .a-upload-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 0.75rem; min-width: 0; padding: 0.4rem 0.75rem; border-top: 1px solid var(--c-line); }
+  .a-upload-list li.a-upload-head { display: flex; align-items: center; gap: 0.5rem; border-top: 0; background-color: var(--c-surface-muted, var(--c-surface)); font-weight: 700; color: var(--c-ink); }
+  .a-upload-head::before { content: ""; flex-shrink: 0; width: 0.85rem; height: 0.85rem; border: 2px solid var(--c-line-strong); border-top-color: var(--c-link); border-radius: 50%; animation: a-upload-turn 0.8s linear infinite; }
+  .a-upload-name { display: flex; min-width: 0; font-weight: 600; color: var(--c-ink); }
+  .a-upload-stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-upload-name > :last-child { flex-shrink: 0; white-space: nowrap; }
+  .a-upload-size { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--c-ink-muted); }
+  .is-sending { pointer-events: none; opacity: 0.55; }
   @keyframes a-upload-turn { to { transform: rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .a-upload-state::after { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .a-upload-head::before { animation: none; } }
   /* A file field (components/ui/file-input): the button, then the chosen name. */
   .a-filepick { display: inline-flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .a-filepick-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-label); color: var(--c-ink-muted); }
@@ -1640,6 +1645,38 @@
   .a-next { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.7rem 1rem; color: var(--c-ink); }
   .a-next .a-empty-icon { width: 2.25rem; height: 2.25rem; }
   .a-next .a-empty-icon svg { width: 1.1rem; height: 1.1rem; }
+  /* "Elements to complete" (versions/todo): chips that jump to a step, one dense table per step. */
+  .a-todo-jump { display: flex; flex-wrap: wrap; gap: 0.35rem; flex: 1 1 100%; }
+  .a-todo-chip { display: inline-flex; align-items: center; gap: 0.35rem; max-width: 100%; border: 1px solid var(--c-line); border-radius: 999px; padding: 0.2rem 0.6rem; background-color: var(--c-surface); font-size: var(--text-label); font-weight: 600; color: var(--c-ink); text-decoration: none; }
+  .a-todo-chip:hover { border-color: var(--c-ink-subtle); }
+  .a-todo-chip:focus-visible { outline: 2px solid var(--a-focus); outline-offset: 2px; }
+  .a-todo-chip svg { width: 0.9rem; height: 0.9rem; flex-shrink: 0; color: var(--c-ink-muted); }
+  .a-todo-chip span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-todo-chip b { font-variant-numeric: tabular-nums; color: var(--c-ink-muted); }
+  .a-todo-chip.is-later { border-style: dashed; color: var(--c-ink-muted); }
+  .a-todo { display: flex; flex-direction: column; gap: 0.75rem; }
+  .a-todo-group { scroll-margin-top: 4.5rem; }
+  .a-todo-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.35rem 1rem; border-bottom: 1px solid var(--c-line); padding: 0.5rem 0.75rem 0.5rem 1rem; }
+  .a-todo-head .a-h3 { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.45rem; margin: 0; min-width: 0; }
+  .a-todo-head .a-h3 > svg { width: 1rem; height: 1rem; flex-shrink: 0; color: var(--c-ink-muted); }
+  .a-todo-table { table-layout: fixed; width: 100%; }
+  .a-todo-table .a-todo-col-what { width: 34%; }
+  .a-todo-table .a-todo-col-state { width: 11.5rem; }
+  .a-todo-table th[scope="row"] { overflow-wrap: anywhere; vertical-align: top; }
+  .a-todo-table td.a-todo-detail { color: var(--c-ink-muted); overflow-wrap: anywhere; vertical-align: top; }
+  .a-todo-table td.a-todo-state { text-align: right; white-space: nowrap; vertical-align: top; }
+  .a-todo-n { margin-left: 0.35rem; font-size: var(--text-label); font-weight: 700; font-variant-numeric: tabular-nums; color: var(--c-ink-muted); }
+  .a-todo-go { display: inline-block; width: 0.95rem; height: 0.95rem; margin-left: 0.25rem; vertical-align: -0.15em; color: var(--c-ink-subtle); }
+  @media (max-width: 640px) {
+    .a-todo-table, .a-todo-table tbody, .a-todo-table tr { display: block; width: 100%; }
+    .a-todo-table tr { position: relative; padding: 0.5rem 1rem; border-top: 1px solid var(--c-line); }
+    .a-todo-table tr:first-child { border-top: 0; }
+    .a-todo-table th[scope="row"], .a-todo-table td { display: block; width: auto; padding: 0; border: 0; text-align: left; white-space: normal; }
+    .a-todo-table td.a-todo-state { margin-top: 0.25rem; text-align: left; }
+    .a-todo-table td.a-todo-state:empty { display: none; }
+    .a-todo-table colgroup { display: none; }
+    .a-todo-go { display: none; }
+  }
 
   /* Checklist of steps in a panel. */
   .a-checklist { margin: 0; padding: 0; list-style: none; }
@@ -3085,6 +3122,7 @@
   }
   .dark .a-origin-inventory { border-color: color-mix(in oklab, var(--color-teal-400) 40%, transparent); color: var(--color-teal-300); }
 
+  .a-einfo-prefill-all { margin-bottom: 1rem; border: 1px solid var(--c-line); border-radius: var(--radius-lg); }
   .a-einfo-prefill-bar {
     display: flex;
     flex-wrap: wrap;

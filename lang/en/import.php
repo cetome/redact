@@ -18,6 +18,7 @@ return [
     'file_errors' => 'Files not read',
     'documents_added' => '{1} :count document was added for the AI.|[2,*] :count documents were added for the AI.',
     'applied' => '{0} Nothing was imported.|{1} :count change was imported from your workbooks.|[2,*] :count changes were imported from your workbooks.',
+    'prefilled' => '{1} :count E.Info text was filled in from the inventory and saved.|[2,*] :count E.Info texts were filled in from the inventory and saved.',
     'skipped' => '{1} :count line was left out (not evaluated in REDact or not placed).|[2,*] :count lines were left out (not evaluated in REDact or not placed).',
     'current' => 'In REDact now',
     'new' => 'From the workbook',

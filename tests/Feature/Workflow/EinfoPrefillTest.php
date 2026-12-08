@@ -3,6 +3,7 @@
 namespace Tests\Feature\Workflow;
 
 use App\Ai\Provenance;
+use App\Ai\Targets;
 use App\Assessment\Assessment;
 use App\Assessment\EinfoPrefill;
 use App\Content\ContentPack;
@@ -43,6 +44,64 @@ class EinfoPrefillTest extends TestCase
 
         $this->assertSame(0, $version->einfoEntries()->count(), 'nothing is stored by showing the page');
         $this->assertSame(0, Assessment::for($version->fresh())->einfoProgress('demo-1')['done']);
+    }
+
+    public function test_save_all_saves_every_empty_pre_filled_field_and_keeps_what_was_written(): void
+    {
+        [$owner, $version, $asset] = $this->walkedAsset('Front door key.');
+        $second = $this->asset($version, 'AS-02', 'Hub secret', 'Secret of the hub.');
+        $this->walk($owner, $version, $second);
+        $this->signIn($owner)->put(route('versions.einfo.update', [$version, 'demo-1']), [
+            'object' => $second->id, 'entries' => [$second->id => [self::CODE => 'Written by a person.']],
+        ])->assertRedirect();
+
+        $this->signIn($owner)->get($this->url($version, $asset))->assertOk()->assertSee(__('einfo.prefill.accept_all'));
+        $this->signIn($owner)->from($this->url($version, $asset))->post(route('versions.einfo.accept-all', [$version, 'demo-1']))
+            ->assertRedirect()->assertSessionHas('status', trans_choice('einfo.prefill.accepted_all', 1, ['count' => 1]));
+
+        $saved = $this->entry($version, $asset);
+        $this->assertSame('Front door key.', $saved->text);
+        $this->assertSame(Origin::FromInventory, $this->origin($saved));
+        $this->assertSame('Written by a person.', $this->entry($version, $second)->text);
+        $this->assertSame(2, Assessment::for($version->fresh())->einfoProgress('demo-1')['done']);
+    }
+
+    public function test_save_all_of_an_open_item_saves_what_was_typed_there_and_the_pre_filled_texts_elsewhere(): void
+    {
+        [$owner, $version, $asset] = $this->walkedAsset('Front door key.');
+        $second = $this->asset($version, 'AS-02', 'Hub secret', 'Secret of the hub.');
+        $this->walk($owner, $version, $second);
+
+        // The person typed on the second item and presses "Save all": nothing typed is lost.
+        $this->signIn($owner)->put(route('versions.einfo.update', [$version, 'demo-1']), [
+            'object' => $second->id, 'accept_all' => 1, 'entries' => [$second->id => [self::CODE => 'Typed by hand.']],
+        ])->assertRedirect()->assertSessionHas('status', trans_choice('einfo.prefill.accepted_all', 1, ['count' => 1]));
+
+        $this->assertSame('Typed by hand.', $this->entry($version, $second)->text);
+        $this->assertSame('Front door key.', $this->entry($version, $asset)->text);
+        $this->assertSame(Origin::FromInventory, $this->origin($this->entry($version, $asset)));
+    }
+
+    public function test_one_imported_text_under_several_einfo_is_changed_once(): void
+    {
+        [$owner, $version, $asset] = $this->walkedAsset('Front door key.');
+        $provenance = app(Provenance::class);
+        // An import stored the workbook's one text under two E.Info of the asset, a person wrote a third.
+        foreach ([self::CODE => 'Imported text.', 'E.Info.ACC-1.Other' => 'Imported text.', 'E.Info.ACC-1.Mine' => 'Imported text.'] as $code => $text) {
+            $version->einfoEntries()->create(['einfo' => $code, 'inventory_item_id' => $asset->id, 'text' => $text]);
+            if ($code !== 'E.Info.ACC-1.Mine') {
+                $provenance->mark('einfo_entry', Targets::einfoKey($code, $asset->id), 'text', Origin::Imported, $text, null, $owner);
+            }
+        }
+
+        $this->signIn($owner)->put(route('versions.einfo.update', [$version, 'demo-1']), [
+            'object' => $asset->id, 'entries' => [$asset->id => [self::CODE => 'Corrected text.']],
+        ])->assertRedirect();
+
+        $texts = $version->einfoEntries()->pluck('text', 'einfo')->all();
+        $this->assertSame('Corrected text.', $texts[self::CODE]);
+        $this->assertSame('Corrected text.', $texts['E.Info.ACC-1.Other'], 'The other imported copy follows');
+        $this->assertSame('Imported text.', $texts['E.Info.ACC-1.Mine'], 'A text a person wrote does not');
     }
 
     public function test_saved_unchanged_it_keeps_the_inventory_origin_and_an_edit_makes_it_human_edited(): void

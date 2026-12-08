@@ -42,6 +42,22 @@
         <x-ui.stat :label="__('einfo.objects_complete')" :value="count($objects) - $incomplete" :total="count($objects)" />
     </div>
 
+    {{-- Every pre-filled text saved at once, whatever the item, requirement or standard (owner
+         2026-12-08: not item by item). The same button is in the bottom bar. --}}
+    @if ($pendingAll > 0)
+        <form method="POST" action="{{ route('versions.einfo.accept-all', [$version, $standard]) }}" class="a-einfo-prefill-bar a-einfo-prefill-all mb-4!">
+            @csrf
+            <x-lucide-boxes aria-hidden="true" />
+            <p>
+                <span>{{ trans_choice('einfo.prefill.pending', $pendingAll, ['count' => $pendingAll]) }}</span>
+                <span class="a-einfo-prefill-check">{{ __('einfo.prefill.check_all') }}</span>
+            </p>
+            {{-- "Save all" (owner 2026-12-08): with an item open, its form is sent, so what was typed
+                 there is saved too (EinfoController@update, accept_all); else this form alone. --}}
+            <button type="submit" @if ($objects !== [] && $editable) form="einfo-form" name="accept_all" value="1" @endif class="a-btn a-btn-primary a-btn-sm"><x-lucide-save-all aria-hidden="true" />{{ __('einfo.prefill.accept_all') }}</button>
+        </form>
+    @endif
+
     @if ($objects === [])
         <x-ui.empty icon="file-text" :title="__('einfo.nothing')">
             <a href="{{ route('versions.inventory', [$version, array_key_first($pack->lists())]) }}" class="a-btn a-btn-primary"><x-lucide-boxes aria-hidden="true" />{{ __('workflow.steps.inventory') }}</a>
@@ -265,6 +281,8 @@
                         <span class="a-toolbar-count a-einfo-count" data-einfo-progress data-template="{{ __('einfo.object_progress') }}">{{ __('einfo.object_progress', ['done' => $doneHere, 'total' => $selected['total']]) }}</span>
                         @if ($editable)
                             <span class="a-spacer"></span>
+                            {{-- Save all: what is typed here, and every pre-filled text of every item and standard. --}}
+                            <button type="submit" name="accept_all" value="1" class="a-btn a-btn-outline" @if ($pendingAll > 0) title="{{ trans_choice('einfo.prefill.pending', $pendingAll, ['count' => $pendingAll]) }}" @endif><x-lucide-save-all aria-hidden="true" /><span class="a-einfo-save-label">{{ __('einfo.prefill.accept_all_short') }}@if ($pendingAll > 0) ({{ $pendingAll }})@endif</span></button>
                             <button type="submit" class="a-btn a-btn-outline" title="{{ __('einfo.save') }}" data-shortcut="mod+s" data-shortcut-label="{{ __('einfo.save') }}"><x-lucide-save aria-hidden="true" /><span class="a-einfo-save-label">{{ __('einfo.save') }}</span></button>
                             <button type="submit" name="next" value="1" class="a-btn a-btn-primary" data-shortcut="mod+enter" data-shortcut-label="{{ __('einfo.save_next') }}"><x-lucide-check-check aria-hidden="true" />{{ __('einfo.save_next') }}</button>
                         @endif

@@ -24,7 +24,8 @@ use Throwable;
  *   items    "list|key" => list, label, code, name, description, attributes, sources
  *   links    relation, from item key, to item key
  *   walks    "requirement|item key" => requirement, item, node, verdict, justification
- *   einfo    item, code (null when the text names none), text, patterns of its column
+ *   einfo    item, code (null when the text names none), text, patterns of its column, references
+ *            (the E.Info identifiers the workbook prints next to a text that names none)
  *   risks    one entry per threat
  *   matrix   level names per rank, level rank per impact and likelihood
  *   warnings sentences for people
@@ -39,6 +40,9 @@ final class WorkbookImport
 
     /** @var array<string, array<int, string>> block id => row offset (from the block's first row) => item key */
     private array $rowsOf = [];
+
+    /** @var list<string> E.Info identifiers printed next to the text being read */
+    private array $references = [];
 
     /** @var array<string, array<string, true>> list => stems of people's own identifiers ("prj_asset") */
     private array $stems = [];
@@ -372,7 +376,20 @@ final class WorkbookImport
             return;
         }
         if (isset($spec['einfo']) && $text !== '') {
+            // The workbooks print, in the cell on the left of a text, the E.Info it documents
+            // ("E.Info.X-1.Thing, E.Info.X-2.Thing"): those references place a text that names none.
+            $this->references = [];
+            $index = Sheet::columnIndex($col);
+            if ($index > 1 && preg_match_all('/E\.Info\.[A-Za-z0-9.\-]*[A-Za-z0-9]/', $sheet->text(Sheet::columnLetters($index - 1).$row), $found) > 0) {
+                foreach ($found[0] as $reference) {
+                    $reference = isset($this->pack->einfo()[$reference]) ? $reference : $this->closeEinfo($reference);
+                    if ($reference !== null && ! in_array($reference, $this->references, true)) {
+                        $this->references[] = $reference;
+                    }
+                }
+            }
             $this->einfo($text, $key, $spec);
+            $this->references = [];
         }
     }
 
@@ -449,6 +466,7 @@ final class WorkbookImport
         }
         $this->plan['einfo'][$key.'|'.($code ?? 'column:'.md5(implode('|', $patterns)))] = [
             'item' => $key, 'code' => $code, 'text' => mb_substr($text, 0, 20000), 'patterns' => $patterns,
+            'references' => $code === null ? $this->references : [],
         ];
     }
 

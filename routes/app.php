@@ -104,10 +104,13 @@ Route::prefix('/organisations/{organisation}/team')->name('organisations.team')-
 // Assessment workflow of one version
 Route::prefix('/versions/{version}')->name('versions.')->group(function () {
     Route::get('/', [VersionController::class, 'show'])->name('show');
+    // Everything still to complete on the version, in one list (App\Assessment\Remaining).
+    Route::get('/to-complete', [VersionController::class, 'todo'])->name('todo');
     Route::get('/new-version', [VersionController::class, 'show'])->name('show.new-version')->defaults('panel', 'new-version');
     Route::get('/description', [VersionController::class, 'edit'])->name('edit');
     Route::put('/description', [VersionController::class, 'update'])->name('update');
     Route::post('/submit', [VersionController::class, 'submit'])->name('submit');
+    Route::post('/save-all', [VersionController::class, 'saveAll'])->name('save-all');
     Route::post('/withdraw', [VersionController::class, 'withdraw'])->name('withdraw');
     Route::post('/reopen', [VersionController::class, 'reopen'])->name('reopen');
 
@@ -171,6 +174,7 @@ Route::prefix('/versions/{version}')->name('versions.')->group(function () {
         ->where('object', 'product|[0-7][0-9a-hjkmnp-tv-zA-HJKMNP-TV-Z]{25}');
     // The object select of narrow screens without script.
     Route::post('/einfo/{standard}/pick', [EinfoController::class, 'pick'])->name('einfo.pick');
+    Route::post('/einfo/{standard}/accept-prefill', [EinfoController::class, 'acceptAll'])->name('einfo.accept-all');
     Route::put('/einfo/{standard}', [EinfoController::class, 'update'])->name('einfo.update');
 
     Route::get('/conformity', [ConformityController::class, 'edit'])->name('conformity');

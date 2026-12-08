@@ -23,6 +23,7 @@ return [
         'trees' => 'Decision tree viewer',
         'account' => 'Your account',
         'overview' => 'Version overview',
+        'todo' => 'Elements to complete',
         'scoping' => 'Essential requirements',
         'description' => 'Product description',
         'inventory' => 'Assets & interfaces',

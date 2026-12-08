@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Ai\Provenance;
 use App\Ai\Targets;
+use App\Assessment\AcceptPrefill;
 use App\Assessment\Assessment;
 use App\Assessment\EinfoPrefill;
 use App\Assessment\SharedWalks;
@@ -80,6 +81,7 @@ class EinfoController extends Controller
             'standards' => $assessment->workingStandards(),
             'pack' => $assessment->pack,
             'objects' => $objects,
+            'pendingAll' => $access->canEdit($version) ? app(AcceptPrefill::class)->pending($version) : 0,
             'selected' => $selected === null ? null : $objects[$selected],
             'previous' => $previous,
             'next' => $next,
@@ -105,6 +107,7 @@ class EinfoController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
             'show' => ['nullable', 'in:all,missing'],
             'accept_prefill' => ['nullable', 'boolean'],
+            'accept_all' => ['nullable', 'boolean'],
         ]);
 
         // Only (object, E.Info) pairs the rules currently place there (required or conditional) can be
@@ -119,6 +122,7 @@ class EinfoController extends Controller
         $provenance = app(Provenance::class);
         $accept = $request->boolean('accept_prefill');
         $accepted = 0;
+        $data['entries'] = $this->followImported($version, $data['entries'], $provenance, $request);
 
         DB::transaction(function () use ($data, $allowed, $version, $request, $prefill, $provenance, $accept, &$accepted) {
             foreach ($data['entries'] as $itemKey => $codes) {
@@ -169,6 +173,12 @@ class EinfoController extends Controller
         });
 
         $status = $accept ? trans_choice('einfo.prefill.accepted', $accepted, ['count' => $accepted]) : __('common.saved');
+        // "Save all" of the bottom bar: what was typed here is saved above, then every pre-filled
+        // text of every item and standard.
+        if ($request->boolean('accept_all')) {
+            $all = app(AcceptPrefill::class)($version, $request->user());
+            $status = trans_choice('einfo.prefill.accepted_all', $all, ['count' => $all]);
+        }
         $object = $data['object'] ?? null;
         if ($object === null) {
             return back()->with('status', $status);
@@ -186,6 +196,66 @@ class EinfoController extends Controller
         }
 
         return redirect()->to(Links::einfo($version, $standard, $object, $show === 'missing'))->with('status', $status);
+    }
+
+    /**
+     * An import stores one text of the workbook under every E.Info it documents. When a person
+     * changes one of them, the others of the same item that still hold that imported text follow
+     * (owner 2026-12-08: one text, changed once). Two of them changed differently: nothing follows.
+     * The ones the page did not send are updated here, the ones it sent are returned changed.
+     *
+     * @param  array<string, array<string, string|null>>  $entries  item key => code => text
+     * @return array<string, array<string, string|null>>
+     */
+    private function followImported(ProductVersion $version, array $entries, Provenance $provenance, Request $request): array
+    {
+        foreach ($entries as $itemKey => $codes) {
+            $itemId = $itemKey === 'product' ? null : (string) $itemKey;
+            $stored = EinfoEntry::query()->where('product_version_id', $version->id)->where('inventory_item_id', $itemId)
+                ->whereNotNull('text')->get()->keyBy('einfo');
+            $changes = [];
+            foreach ($codes as $code => $text) {
+                $old = trim((string) ($stored[$code]->text ?? ''));
+                $new = trim((string) $text);
+                if ($old !== '' && $new !== '' && $new !== $old) {
+                    $changes[$old][$new] = true;
+                }
+            }
+            foreach ($changes as $old => $news) {
+                if (count($news) !== 1) {
+                    continue;
+                }
+                $new = (string) array_key_first($news);
+                foreach ($stored as $code => $entry) {
+                    $same = trim((string) $entry->text) === $old
+                        && $provenance->origin('einfo_entry', Targets::einfoKey((string) $code, $itemId), 'text', $entry->text) === Origin::Imported;
+                    if (! $same) {
+                        continue;
+                    }
+                    if (array_key_exists($code, $codes)) {
+                        if (trim((string) $codes[$code]) === $old) {
+                            $entries[$itemKey][$code] = $new;
+                        }
+                    } else {
+                        $entry->fill(['text' => $new, 'updated_by' => $request->user()->id])->save();
+                    }
+                }
+            }
+        }
+
+        return $entries;
+    }
+
+    /** "Save all the pre-filled texts": every empty field the inventory can fill, in every standard. */
+    public function acceptAll(Request $request, ProductVersion $version, string $standard, AcceptPrefill $accept): RedirectResponse
+    {
+        $this->allow('edit', $version);
+        $this->access($version->product);
+        abort_unless(isset(Assessment::for($version)->pack->standards()[$standard]), 404);
+
+        $saved = $accept($version, $request->user());
+
+        return back()->with('status', trans_choice('einfo.prefill.accepted_all', $saved, ['count' => $saved]));
     }
 
     /** The object select of narrow screens, without script (einfo.js follows the option's address). */

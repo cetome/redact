@@ -23,6 +23,7 @@ return [
         'trees' => 'Visionneuse des arbres de décision',
         'account' => 'Votre compte',
         'overview' => 'Vue d’ensemble de la version',
+        'todo' => 'Éléments à compléter',
         'scoping' => 'Exigences essentielles',
         'description' => 'Description du produit',
         'inventory' => 'Actifs et interfaces',

@@ -3,6 +3,7 @@
     @php
         $summary = \App\Support\WorkflowSummary::for($version);
         $next = $summary->next();
+        $left = \App\Assessment\Remaining::for($summary->assessment)->count();
         $totals = ['pass' => 0, 'fail' => 0, 'na' => 0, 'unjustified' => 0, 'inconclusive' => 0];
         $rows = [];
         foreach ($assessment->workingStandards() as $standard) {
@@ -29,6 +30,19 @@
         @endif
     </x-ui.page-header>
 
+    {{-- Something REDact filled in is not saved yet: one button saves it all (owner 2026-12-08). --}}
+    @if ($unsaved > 0)
+        <form method="POST" action="{{ route('versions.save-all', $version) }}" class="a-einfo-prefill-bar a-einfo-prefill-all mb-4!">
+            @csrf
+            <x-lucide-boxes aria-hidden="true" />
+            <p>
+                <span>{{ trans_choice('einfo.prefill.pending', $unsaved, ['count' => $unsaved]) }}</span>
+                <span class="a-einfo-prefill-check">{{ __('einfo.prefill.check_all') }}</span>
+            </p>
+            <button type="submit" class="a-btn a-btn-primary a-btn-sm"><x-lucide-save-all aria-hidden="true" />{{ __('einfo.prefill.accept_all') }}</button>
+        </form>
+    @endif
+
     @if ($next && $access->canEdit($version))
         <a href="{{ $next['href'] }}" class="a-panel a-next mb-4">
             <span class="a-empty-icon"><x-lucide-arrow-right aria-hidden="true" /></span>
@@ -37,6 +51,17 @@
                 <span class="block font-bold">{{ $next['label'] }}@if ($next['left']) <span class="a-muted font-semibold">· {{ trans_choice('ui.left', $next['left'], ['count' => $next['left']]) }}</span>@endif</span>
             </span>
             <span class="a-btn a-btn-primary">{{ __('ui.continue') }}</span>
+        </a>
+    @endif
+    {{-- Everything still missing, in one list (owner 2026-12-08). --}}
+    @if ($left > 0)
+        <a href="{{ route('versions.todo', $version) }}" class="a-panel a-next mb-4">
+            <span class="a-empty-icon"><x-lucide-list-checks aria-hidden="true" /></span>
+            <span class="min-w-0 flex-1">
+                <span class="a-micro block">{{ __('todo.title') }}</span>
+                <span class="block font-bold">{{ trans_choice('todo.count', $left, ['count' => $left]) }}</span>
+            </span>
+            <span class="a-btn a-btn-ghost">{{ __('todo.see_all') }}</span>
         </a>
     @endif
 

@@ -4,6 +4,7 @@ namespace App\Workbooks;
 
 use App\Ai\Provenance;
 use App\Ai\Targets;
+use App\Assessment\AcceptPrefill;
 use App\Assessment\Assessment;
 use App\Content\ContentPack;
 use App\Content\Text;
@@ -310,6 +311,11 @@ final class ImportApplier
             if (in_array('risks', $parts, true)) {
                 $counts['risks'] = $this->applyRisks($plan['risks'], $by, $provenance);
             }
+            // The E.Info fields the inventory fills by itself are saved too (owner 2026-12-08): after
+            // an import nothing shown as filled in still counts as missing. Written texts are kept.
+            if (array_intersect(['inventory', 'links', 'walks', 'einfo'], $parts) !== []) {
+                $counts['prefilled'] = app(AcceptPrefill::class)($this->version, $by);
+            }
             if (in_array('matrix', $parts, true)) {
                 $counts['matrix'] = $this->applyMatrix((array) $plan['matrix']);
             }
@@ -511,22 +517,40 @@ final class ImportApplier
     {
         $done = 0;
         $skipped = 0;
+        $assessment = Assessment::for($this->version->fresh() ?? $this->version);
+        $named = [];
+        foreach ($plan['einfo'] as $entry) {
+            if (($entry['code'] ?? null) !== null) {
+                $named[$entry['item'].'|'.$entry['code']] = true;
+            }
+        }
         foreach ($plan['einfo'] as $entry) {
             $item = $this->matches[$entry['item']] ?? null;
-            $code = $entry['code'] ?? $this->guessCode($entry, $item, $plan['items'][$entry['item']]['list'] ?? null);
-            $catalogue = $code ? ($this->pack->einfo()[$code] ?? null) : null;
-            if (! $item || ! $catalogue || ($catalogue['list'] ?? null) !== $item->list) {
-                $skipped++;
-
-                continue;
+            // A text without identifier is the one text of its column for the item: it documents
+            // every E.Info of that column the rules ask of the item (the workbook has one cell for
+            // them), except those the workbook names itself. Owner 2026-12-08: nothing imported may
+            // be left "missing" where the workbook holds the text.
+            $codes = ($entry['code'] ?? null) !== null
+                ? [(string) $entry['code']]
+                : array_values(array_filter(
+                    $this->guessCodes($entry, $item, $plan['items'][$entry['item']]['list'] ?? null, $assessment),
+                    fn (string $code) => ! isset($named[$entry['item'].'|'.$code]),
+                ));
+            $stored = false;
+            foreach ($codes as $code) {
+                $catalogue = $this->pack->einfo()[$code] ?? null;
+                if (! $item || ! $catalogue || ($catalogue['list'] ?? null) !== $item->list) {
+                    continue;
+                }
+                $text = mb_substr(trim((string) $entry['text']), 0, self::MAX_TEXT);
+                EinfoEntry::query()->updateOrCreate(
+                    ['product_version_id' => $this->version->id, 'einfo' => $code, 'inventory_item_id' => $item->id],
+                    ['text' => $text, 'updated_by' => $by->id],
+                );
+                $provenance->mark('einfo_entry', Targets::einfoKey($code, $item->id), 'text', Origin::Imported, $text, null, $by);
+                $stored = true;
             }
-            $text = mb_substr(trim((string) $entry['text']), 0, self::MAX_TEXT);
-            EinfoEntry::query()->updateOrCreate(
-                ['product_version_id' => $this->version->id, 'einfo' => $code, 'inventory_item_id' => $item->id],
-                ['text' => $text, 'updated_by' => $by->id],
-            );
-            $provenance->mark('einfo_entry', Targets::einfoKey($code, $item->id), 'text', Origin::Imported, $text, null, $by);
-            $done++;
+            $stored ? $done++ : $skipped++;
         }
 
         return [$done, $skipped];
@@ -650,22 +674,43 @@ final class ImportApplier
      */
     private function guessCode(array $entry, ?InventoryItem $item, ?string $list): ?string
     {
+        return $this->guessCodes($entry, $item, $list)[0] ?? null;
+    }
+
+    /**
+     * Every E.Info a text without identifier documents: those the workbook prints next to it,
+     * then those of its column that the rules ask of the item (required, then conditional), else
+     * the only one of the catalogue for the list.
+     *
+     * @param  array<string, mixed>  $entry
+     * @return list<string>
+     */
+    private function guessCodes(array $entry, ?InventoryItem $item, ?string $list, ?Assessment $assessment = null): array
+    {
         $candidates = $this->candidates($entry, $item->list ?? $list);
+        // The references the workbook prints next to the text come first: they are exact.
+        $codes = [];
+        foreach ((array) ($entry['references'] ?? []) as $reference) {
+            if ((($this->pack->einfo()[$reference]['list'] ?? null) === ($item->list ?? $list)) && ! in_array($reference, $codes, true)) {
+                $codes[] = (string) $reference;
+            }
+        }
         if ($candidates === []) {
-            return null;
+            return $codes;
         }
         if ($item) {
-            $assessment = Assessment::for($this->version);
+            $assessment ??= Assessment::for($this->version);
+            $rules = $this->pack->rules();
             foreach ($assessment->standards() as $standard) {
-                foreach ($this->pack->rules()->requiredEinfo($standard, $item, $assessment->context()) as $code) {
-                    if (in_array($code, $candidates, true)) {
-                        return $code;
+                foreach ([...$rules->requiredEinfo($standard, $item, $assessment->context()), ...$rules->conditionalEinfo($standard, $item, $assessment->context())] as $code) {
+                    if (in_array($code, $candidates, true) && ! in_array($code, $codes, true)) {
+                        $codes[] = (string) $code;
                     }
                 }
             }
         }
 
-        return count($candidates) === 1 ? $candidates[0] : null;
+        return $codes !== [] ? $codes : (count($candidates) === 1 ? [$candidates[0]] : []);
     }
 
     /**

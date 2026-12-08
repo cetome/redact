@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Assessment\AcceptPrefill;
 use App\Assessment\Assessment;
 use App\Assessment\AssessmentCases;
 use App\Assessment\Conformity;
+use App\Assessment\Remaining;
 use App\Assessment\VersionFactory;
 use App\Enums\ProductRole;
 use App\Enums\VersionStatus;
@@ -13,6 +15,7 @@ use App\Models\Product;
 use App\Models\ProductVersion;
 use App\Support\Links;
 use App\Support\ProductModels;
+use App\Support\WorkflowSummary;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Mail;
@@ -50,7 +53,36 @@ class VersionController extends Controller
             'access' => $access,
             'assessment' => $assessment,
             'steps' => $assessment->steps(),
+            // Texts REDact filled in from the inventory that nobody saved yet ("Save all").
+            'unsaved' => $access->canEdit($version) ? app(AcceptPrefill::class)->pending($version) : 0,
         ]);
+    }
+
+    /** "To complete": everything still missing on the version, each line leading to its place. */
+    public function todo(ProductVersion $version): View
+    {
+        $access = $this->access($version->product);
+        abort_unless($access->canView(), 404);
+
+        $remaining = Remaining::for(WorkflowSummary::for($version)->assessment);
+
+        return view('versions.todo', [
+            'version' => $version,
+            'access' => $access,
+            'remaining' => $remaining,
+            'unsaved' => $access->canEdit($version) ? app(AcceptPrefill::class)->pending($version) : 0,
+        ]);
+    }
+
+    /** "Save all" of the product page: everything REDact filled in and that is not saved yet. */
+    public function saveAll(Request $request, ProductVersion $version, AcceptPrefill $accept): RedirectResponse
+    {
+        $this->allow('edit', $version);
+        $this->access($version->product);
+
+        $saved = $accept($version, $request->user());
+
+        return back()->with('status', trans_choice('einfo.prefill.accepted_all', $saved, ['count' => $saved]));
     }
 
     public function edit(ProductVersion $version): View

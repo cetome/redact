@@ -9,9 +9,15 @@
 @props(['version', 'active' => 'overview'])
 @php
     $summary = \App\Support\WorkflowSummary::for($version);
+    $left = \App\Assessment\Remaining::for($summary->assessment)->count();
     $product = $version->product;
     $currentStandard = request()->route('standard');
-    $currentLabel = $active === 'overview' ? __('workflow.overview') : (\Illuminate\Support\Facades\Lang::has('workflow.steps.'.$active) ? __('workflow.steps.'.$active) : '');
+    $currentLabel = match (true) {
+        $active === 'overview' => __('workflow.overview'),
+        $active === 'todo' => __('todo.title'),
+        \Illuminate\Support\Facades\Lang::has('workflow.steps.'.$active) => __('workflow.steps.'.$active),
+        default => '',
+    };
 
     $tools = [];
     if (Route::has('versions.ai')) {
@@ -60,6 +66,13 @@
                 <span class="a-step-no"><x-lucide-layout-grid aria-hidden="true" /></span>
                 <span class="a-step-label">{{ __('workflow.overview') }}</span>
                 <span class="a-step-count">{{ $summary->doneSteps() }}/{{ $summary->totalSteps() }}</span>
+            </a>
+
+            <a href="{{ route('versions.todo', $version) }}" class="a-step" @if ($active === 'todo') aria-current="page" @endif
+               data-shortcut="g t" data-shortcut-label="{{ __('shortcuts.go.todo') }}">
+                <span class="a-step-no"><x-lucide-list-checks aria-hidden="true" /></span>
+                <span class="a-step-label">{{ __('todo.title') }}</span>
+                <span class="a-step-count">{{ $left }}</span>
             </a>
 
             <p class="a-sidebar-label">{{ __('ui.steps') }}</p>

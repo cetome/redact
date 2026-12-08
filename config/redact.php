@@ -17,7 +17,7 @@ return [
     'content_path' => env('REDACT_CONTENT_PATH', 'packs/demo'),
 
     // Release of the app, stamped in the workbooks it fills ("REDact version" document property).
-    'release' => env('REDACT_RELEASE', '1.0.0'),
+    'release' => env('REDACT_RELEASE', '1.1.0'),
 
     // HTTP cron key: GET /cron/<key> runs "schedule:run" (hosts whose cron only calls a URL). Empty = off.
     'cron_key' => env('REDACT_CRON_KEY'),
